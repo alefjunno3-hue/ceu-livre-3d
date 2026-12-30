@@ -8,7 +8,7 @@ const TERRAIN_RES := 192
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.8.1"
+const APP_VERSION := "0.9.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -1395,12 +1395,13 @@ func _process(delta: float) -> void:
 	if Input.is_key_pressed(KEY_R):
 		_reset_plane()
 		return
-	# Modelo de voo arcade
-	pitch_angle = clampf(pitch_angle + pitch_input * 1.05 * delta, -1.05, 1.05)
+	# Modelo de voo com sustentação, arrasto e efeito solo
+	var authority := clampf(speed / 42.0, 0.45, 1.15) # comandos respondem mais com velocidade
+	pitch_angle = clampf(pitch_angle + pitch_input * 1.05 * authority * delta, -1.05, 1.05)
 	if absf(pitch_input) < 0.05:
 		pitch_angle = lerpf(pitch_angle, 0.0, 1.0 - exp(-0.55 * delta))
 	if absf(roll_input) > 0.05:
-		roll_angle = clampf(roll_angle + roll_input * 1.9 * delta, -1.25, 1.25)
+		roll_angle = clampf(roll_angle + roll_input * 1.9 * authority * delta, -1.25, 1.25)
 	else:
 		roll_angle = lerpf(roll_angle, 0.0, 1.0 - exp(-1.7 * delta))
 	yaw_angle -= sin(roll_angle) * 0.85 * delta * clampf(46.0 / maxf(speed, 18.0), 0.55, 1.5)
@@ -1412,8 +1413,17 @@ func _process(delta: float) -> void:
 	var basis := _plane_basis()
 	plane.global_transform = Transform3D(basis, plane.global_position)
 	var velocity := -basis.z * speed
-	if speed < 27.0:
-		velocity.y -= (27.0 - speed) * 0.32
+	# Sustentação: depende da velocidade e do ângulo de ataque.
+	# Devagar ou com nariz alto demais, o avião afunda (gravidade vence o lift).
+	var lift_ratio := clampf(speed / 52.0, 0.0, 1.18) * (1.0 - absf(pitch_angle) * 0.38)
+	velocity.y += (lift_ratio - 1.0) * 10.0
+	# Efeito solo: perto do chão, um colchão de ar amortece a descida (flare natural)
+	var ground_below := maxf(terrain_height(plane.global_position.x, plane.global_position.z), 0.0)
+	if _on_runway(plane.global_position):
+		ground_below = maxf(ground_below, 8.6)
+	var height_above := plane.global_position.y - ground_below
+	if height_above < 20.0 and velocity.y < 0.0:
+		velocity.y *= clampf(height_above / 20.0, 0.25, 1.0)
 	plane.global_position += velocity * delta
 	# Limites do mundo e teto
 	var horizontal := Vector2(plane.global_position.x, plane.global_position.z)

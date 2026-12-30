@@ -49,14 +49,11 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Configurar Android SDK
-        if: steps.check.outputs.exists == 'false'
-        uses: android-actions/setup-android@v3
-
       - name: Instalar pacotes do Android SDK
         if: steps.check.outputs.exists == 'false'
         run: |
-          sdkmanager "platform-tools" "build-tools;36.1.0" "platforms;android-36" >/dev/null
+          yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" "platform-tools" "build-tools;36.1.0" "platforms;android-36" >/dev/null
           echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
 
       - name: Baixar Godot e templates de exportação
@@ -118,4 +115,3 @@ jobs:
           gh release create "v$VERSION" "build/ceu-livre-3d-v$VERSION.apk" \
             --title "Céu Livre 3D v$VERSION" \
             --notes-file /tmp/notes.md
-

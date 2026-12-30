@@ -1,5 +1,12 @@
 # Novidades do Céu Livre 3D
 
+## [0.6.0] - 2026-12-30
+
+- 🏙️ Região Metropolitana inteira: Jaboatão, Paulista, Camaragibe, São Lourenço da Mata, Moreno, Abreu e Lima/Igarassu e Olinda, com milhares de casas e solo urbano com malha de ruas (acabou a grama na cidade!).
+- ⚡ Performance: sombras e antisserrilhado otimizados e cidade em malha única — voo sem travadas.
+- 🛫 Decolagem e pouso suaves: o nariz sobe aos poucos, o piloto automático curva e desce com calma, com flare antes do toque.
+- 🎨 Nova tela inicial com a arte do jogo feita no Canva.
+
 ## [0.5.0] - 2026-12-30
 
 - 🏙️ O mapa agora é o Recife-PE em escala de jogo: costa de Boa Viagem e Pina com fileiras de torres, calçadão com coqueiros e guarda-sóis.

@@ -8,7 +8,7 @@ const TERRAIN_RES := 192
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.5.0"
+const APP_VERSION := "0.6.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -93,6 +93,7 @@ func _ready() -> void:
 	_build_ocean()
 	_build_vegetation()
 	_build_city()
+	_build_metro()
 	_build_airport()
 	_build_landmarks()
 	_build_traffic()
@@ -145,7 +146,7 @@ func terrain_height(x: float, z: float) -> float:
 	# Recife (escala ~1:2,5): costa leste, planície urbana, morros a oeste,
 	# rios Capibaribe e Beberibe cortando a cidade.
 	var recife := _recife_height(x, z)
-	var blend: float = clampf(1.0 - (Vector2(x, z - 150.0).length() - 1750.0) / 650.0, 0.0, 1.0)
+	var blend: float = clampf(1.0 - (Vector2(x, z - 150.0).length() - 2350.0) / 750.0, 0.0, 1.0)
 	blend = blend * blend * (3.0 - 2.0 * blend)
 	h = lerpf(h, recife, blend)
 	# Platô do aeroporto do Recife (Guararapes, pista 18/36)
@@ -279,6 +280,23 @@ void fragment() {
 	float greenish = clamp(col.g - col.r, 0.0, 1.0) * 3.0;
 	col = mix(col, vec3(0.30, 0.34, 0.10), smoothstep(0.55, 0.85, patch) * greenish * 0.55);
 	col = mix(col, vec3(0.05, 0.20, 0.07), smoothstep(0.35, 0.05, patch) * greenish * 0.45);
+	// Solo urbano da região metropolitana: concreto e malha de ruas
+	vec4 urban[8] = vec4[8](
+		vec4(150.0, 300.0, 900.0, 1250.0), vec4(-250.0, 1650.0, 750.0, 480.0),
+		vec4(350.0, -1750.0, 600.0, 430.0), vec4(-1250.0, -150.0, 480.0, 580.0),
+		vec4(-1650.0, -750.0, 430.0, 470.0), vec4(520.0, -1180.0, 330.0, 330.0),
+		vec4(430.0, 1280.0, 420.0, 420.0), vec4(-1500.0, 900.0, 420.0, 420.0));
+	float urban_mask = 0.0;
+	for (int i = 0; i < 8; i++) {
+		vec2 dd = abs(world_pos.xz - urban[i].xy) - urban[i].zw;
+		urban_mask = max(urban_mask, 1.0 - smoothstep(-30.0, 60.0, max(dd.x, dd.y)));
+	}
+	urban_mask *= smoothstep(4.0, 8.0, world_pos.y) * (1.0 - smoothstep(55.0, 85.0, world_pos.y));
+	vec2 grid = abs(fract(world_pos.xz / 34.0) - 0.5);
+	float street = smoothstep(0.40, 0.485, max(grid.x, grid.y));
+	vec3 urban_col = mix(vec3(0.46, 0.44, 0.41), vec3(0.16, 0.16, 0.17), street);
+	urban_col *= 0.82 + detail * 0.36;
+	col = mix(col, urban_col, urban_mask * 0.92);
 	float slope = 1.0 - normal_w.y;
 	col = mix(col, vec3(0.32, 0.29, 0.27), smoothstep(0.28, 0.55, slope) * 0.8);
 	col *= 0.80 + detail * 0.42;
@@ -382,7 +400,7 @@ func _build_environment() -> void:
 	sun.light_energy = 1.22
 	sun.light_color = Color(1.0, 0.92, 0.80).srgb_to_linear()
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 1400.0
+	sun.directional_shadow_max_distance = 750.0
 	sun.shadow_bias = 0.06
 	sun.shadow_normal_bias = 2.5
 	add_child(sun)
@@ -436,8 +454,8 @@ func _sphere(parent: Node3D, pos: Vector3, radius: float, mat: Material, scale :
 	var mesh := SphereMesh.new()
 	mesh.radius = radius
 	mesh.height = radius * 2.0
-	mesh.radial_segments = 24
-	mesh.rings = 16
+	mesh.radial_segments = 16
+	mesh.rings = 10
 	mesh.material = mat
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
@@ -833,7 +851,8 @@ func _build_clouds() -> void:
 	cloud_mat.albedo_color = Color(1.0, 0.96, 0.92, 0.58).srgb_to_linear()
 	cloud_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	cloud_mat.roughness = 1.0
-	for i in range(84):
+	cloud_mat.shading_mode = StandardMaterial3D.SHADING_MODE_UNSHADED
+	for i in range(54):
 		var cloud := Node3D.new()
 		cloud.position = Vector3(rng.randf_range(-3100.0, 3100.0),
 			rng.randf_range(280.0, 520.0), rng.randf_range(-3100.0, 3100.0))
@@ -1132,6 +1151,7 @@ func _build_hud() -> void:
 	land_button.position = Vector2(-215, -118)
 	land_button.visible = false
 	land_button.pressed.connect(_toggle_autopilot)
+	_build_splash(root)
 	root.add_child(land_button)
 
 
@@ -1147,6 +1167,64 @@ func _make_button(parent: Control, text: String, pos: Vector2, right: bool, acti
 	button.position = pos
 	button.pressed.connect(action)
 	parent.add_child(button)
+
+
+func _build_splash(root: Control) -> void:
+	if screenshot_path != "":
+		return
+	var splash := Panel.new()
+	splash.set_anchors_preset(Control.PRESET_FULL_RECT)
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.04, 0.10, 0.22, 0.92)
+	splash.add_theme_stylebox_override("panel", sb)
+	root.add_child(splash)
+	var art := TextureRect.new()
+	var img := Image.new()
+	img.load_jpg_from_buffer(Marshalls.base64_to_raw(FileAccess.get_file_as_string("res://assets/conceito-canva.b64").strip_edges()))
+	art.texture = ImageTexture.create_from_image(img)
+	art.set_anchors_preset(Control.PRESET_FULL_RECT)
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	art.modulate = Color(1, 1, 1, 0.82)
+	splash.add_child(art)
+	var title := Label.new()
+	title.text = "CÉU LIVRE 3D"
+	title.add_theme_font_size_override("font_size", 74)
+	title.add_theme_color_override("font_color", Color.WHITE)
+	title.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.75))
+	title.add_theme_constant_override("shadow_offset_x", 3)
+	title.add_theme_constant_override("shadow_offset_y", 3)
+	title.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	title.position = Vector2(-330, 42)
+	title.size = Vector2(660, 100)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	splash.add_child(title)
+	var sub := Label.new()
+	sub.text = "Recife e Região Metropolitana · v" + APP_VERSION
+	sub.add_theme_font_size_override("font_size", 30)
+	sub.add_theme_color_override("font_color", Color(1, 0.92, 0.75))
+	sub.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	sub.position = Vector2(-330, 140)
+	sub.size = Vector2(660, 48)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	splash.add_child(sub)
+	var btn := Button.new()
+	btn.text = "▶  TOCAR PARA VOAR"
+	btn.add_theme_font_size_override("font_size", 38)
+	btn.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	btn.position = Vector2(-240, -150)
+	btn.size = Vector2(480, 84)
+	var bsb := StyleBoxFlat.new()
+	bsb.bg_color = Color(0.10, 0.62, 0.28, 0.95)
+	bsb.corner_radius_top_left = 22
+	bsb.corner_radius_top_right = 22
+	bsb.corner_radius_bottom_left = 22
+	bsb.corner_radius_bottom_right = 22
+	btn.add_theme_stylebox_override("normal", bsb)
+	btn.add_theme_stylebox_override("hover", bsb)
+	btn.add_theme_stylebox_override("pressed", bsb)
+	btn.pressed.connect(func() -> void: splash.queue_free())
+	splash.add_child(btn)
 
 
 func _show_message(text: String) -> void:
@@ -1290,11 +1368,11 @@ func _process(delta: float) -> void:
 		_reset_plane()
 		return
 	# Modelo de voo arcade
-	pitch_angle = clampf(pitch_angle + pitch_input * 1.45 * delta, -1.05, 1.05)
+	pitch_angle = clampf(pitch_angle + pitch_input * 1.05 * delta, -1.05, 1.05)
 	if absf(pitch_input) < 0.05:
 		pitch_angle = lerpf(pitch_angle, 0.0, 1.0 - exp(-0.55 * delta))
 	if absf(roll_input) > 0.05:
-		roll_angle = clampf(roll_angle + roll_input * 2.6 * delta, -1.25, 1.25)
+		roll_angle = clampf(roll_angle + roll_input * 1.9 * delta, -1.25, 1.25)
 	else:
 		roll_angle = lerpf(roll_angle, 0.0, 1.0 - exp(-1.7 * delta))
 	yaw_angle -= sin(roll_angle) * 0.85 * delta * clampf(46.0 / maxf(speed, 18.0), 0.55, 1.5)
@@ -1751,6 +1829,10 @@ const PLACES := [
 	["Boa Viagem", 920.0, 900.0],
 	["Marco Zero", 903.0, -386.0],
 	["Olinda", 560.0, -1180.0],
+	["Jaboatão dos Guararapes", -250.0, 1650.0],
+	["Paulista", 350.0, -1750.0],
+	["Camaragibe", -1250.0, -150.0],
+	["São Lourenço da Mata", -1650.0, -750.0],
 	["Aeroporto do Recife", -380.0, 980.0],
 	["Farol", -1750.0, -1200.0],
 	["Turbinas Eólicas", 1850.0, -1000.0],
@@ -2106,11 +2188,11 @@ func _steer_towards(target: Vector3, target_speed: float, delta: float) -> void:
 	var to := target - pos
 	var desired_yaw := atan2(-to.x, -to.z)
 	var yaw_diff := wrapf(desired_yaw - yaw_angle, -PI, PI)
-	yaw_angle += clampf(yaw_diff, -0.55 * delta, 0.55 * delta)
-	roll_angle = lerpf(roll_angle, clampf(-yaw_diff * 1.4, -0.6, 0.6), 1.0 - exp(-3.0 * delta))
+	yaw_angle += clampf(yaw_diff, -0.36 * delta, 0.36 * delta)
+	roll_angle = lerpf(roll_angle, clampf(-yaw_diff * 1.15, -0.45, 0.45), 1.0 - exp(-1.8 * delta))
 	var desired_pitch := clampf(asin(clampf(to.y / maxf(to.length(), 1.0), -1.0, 1.0)), -0.32, 0.30)
-	pitch_angle = lerpf(pitch_angle, desired_pitch, 1.0 - exp(-2.2 * delta))
-	speed = lerpf(speed, target_speed, 1.0 - exp(-0.7 * delta))
+	pitch_angle = lerpf(pitch_angle, desired_pitch, 1.0 - exp(-1.35 * delta))
+	speed = lerpf(speed, target_speed, 1.0 - exp(-0.42 * delta))
 	throttle = clampf((target_speed - 16.0) / 76.0, 0.0, 1.0)
 	var basis := _plane_basis()
 	plane.global_transform = Transform3D(basis, pos)
@@ -2129,9 +2211,9 @@ func _autopilot_step(delta: float) -> void:
 			_show_message("🛬 Reta final — descendo para a pista…")
 	else:
 		# Reta final: desce mirando o toque em z=1220
-		var glide_y := 8.6 + 2.3 + maxf(0.0, pos.z - 1220.0) * 0.075
+		var glide_y := 8.6 + 2.3 + maxf(0.0, pos.z - 1220.0) * 0.052
 		var target := Vector3(-380, glide_y, 1150)
-		_steer_towards(target, 30.0, delta)
+		_steer_towards(target, 27.0, delta)
 		pos = plane.global_position
 		if pos.y <= 8.6 + 2.6 or pos.z < 1160.0:
 			plane.global_position.y = 8.6 + 2.3
@@ -2154,8 +2236,8 @@ func _ground_roll(delta: float) -> void:
 		throttle = clampf(throttle - delta * 0.9, 0.0, 1.0)
 	speed = clampf(speed + (throttle * 26.0 - 4.5 - speed * 0.10) * delta, 0.0, 95.0)
 	yaw_angle -= joy_value.x * 0.55 * delta * clampf(speed / 22.0, 0.0, 1.0)
-	pitch_angle = lerpf(pitch_angle, 0.0, 1.0 - exp(-4.0 * delta))
-	roll_angle = lerpf(roll_angle, 0.0, 1.0 - exp(-4.0 * delta))
+	pitch_angle = lerpf(pitch_angle, clampf((speed - 30.0) * 0.012, 0.0, 0.17) if throttle > 0.6 else 0.0, 1.0 - exp(-1.6 * delta))
+	roll_angle = lerpf(roll_angle, 0.0, 1.0 - exp(-2.5 * delta))
 	var basis := _plane_basis()
 	plane.global_transform = Transform3D(basis, plane.global_position)
 	plane.global_position += -basis.z * speed * delta
@@ -2165,11 +2247,9 @@ func _ground_roll(delta: float) -> void:
 		surface = maxf(surface, 8.6)
 	plane.global_position.y = surface + 2.3
 	prev_y = plane.global_position.y
-	if speed > 35.0 and (pitch_input > 0.25 or throttle > 0.88):
+	if speed > 38.0 and (pitch_input > 0.25 or throttle > 0.92):
 		on_ground = false
-		pitch_angle = 0.20
-		plane.global_position.y += 1.5
-		_show_message("🛫 Decolando!")
+		_show_message("🛫 Decolando suavemente…")
 
 
 # ---------------------------------------------------------------- vida: pássaros e espuma do mar
@@ -2206,3 +2286,82 @@ func _build_life() -> void:
 			birds.append([bird, flock[0] + Vector3(rng.randf_range(-60, 60), rng.randf_range(-18, 26), rng.randf_range(-60, 60)),
 				flock[1] + rng.randf_range(-70.0, 70.0), rng.randf() * TAU,
 				(0.10 if rng.randf() < 0.5 else -0.10) * rng.randf_range(0.8, 1.25), wings[0], wings[1]])
+
+
+# ---------------------------------------------------------------- região metropolitana
+func _build_metro() -> void:
+	# Milhares de casas/prédios da RMR em duas MultiMesh (leve p/ celular):
+	# Jaboatão, Paulista, Camaragibe, São Lourenço, Moreno, Abreu e Lima...
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 1357
+	var districts := [
+		# centro x, z, raio x, raio z, altura máx, passo
+		[-250.0, 1650.0, 720.0, 450.0, 30.0, 36.0],   # Jaboatão dos Guararapes
+		[350.0, -1750.0, 580.0, 400.0, 34.0, 36.0],   # Paulista
+		[-1250.0, -150.0, 450.0, 550.0, 20.0, 38.0],  # Camaragibe
+		[-1650.0, -750.0, 400.0, 440.0, 18.0, 40.0],  # São Lourenço da Mata
+		[-1500.0, 900.0, 390.0, 390.0, 16.0, 42.0],   # Moreno
+		[150.0, -2450.0, 480.0, 330.0, 20.0, 40.0],   # Abreu e Lima / Igarassu
+		[120.0, 500.0, 780.0, 780.0, 24.0, 44.0],     # miolo do Recife (preenche vazios)
+		[650.0, -900.0, 320.0, 420.0, 22.0, 40.0],    # Olinda / Rio Doce
+	]
+	var transforms: Array = []
+	var colors: Array = []
+	var tints := [Color(0.96, 0.93, 0.88), Color(0.88, 0.80, 0.70), Color(0.80, 0.85, 0.90),
+		Color(0.95, 0.82, 0.68), Color(0.85, 0.88, 0.82), Color(0.92, 0.76, 0.72)]
+	for d in districts:
+		var x: float = d[0] - d[2]
+		while x < d[0] + d[2]:
+			var z: float = d[1] - d[3]
+			while z < d[1] + d[3]:
+				z += d[5]
+				var px := x + rng.randf_range(-9.0, 9.0)
+				var pz := z + rng.randf_range(-9.0, 9.0)
+				var falloff := Vector2((px - d[0]) / d[2], (pz - d[1]) / d[3]).length()
+				if falloff > 1.0 or rng.randf() < falloff * 0.55:
+					continue
+				if px > 640.0 and pz > 220.0 and pz < 1560.0:
+					continue # Boa Viagem já tem as torres
+				if px > 790.0 and pz > -640.0 and pz < -120.0:
+					continue # Recife Antigo
+				if Vector2(px + 380.0, pz - 980.0).length() < 430.0:
+					continue # aeroporto
+				var gy := terrain_height(px, pz)
+				if gy < 6.5 or gy > 72.0:
+					continue
+				var height := rng.randf_range(7.0, d[4]) * (1.15 - falloff * 0.5)
+				var w := rng.randf_range(17.0, 27.0)
+				transforms.append([px, gy, pz, w, height, rng.randf_range(0.0, TAU)])
+				colors.append(tints[rng.randi() % tints.size()])
+			x += d[5]
+	var count := transforms.size()
+	if count == 0:
+		return
+	var body_mesh := BoxMesh.new()
+	body_mesh.size = Vector3(1, 1, 1)
+	body_mesh.material = _facade_texture(Color(0.94, 0.92, 0.90), Color(0.18, 0.30, 0.44), 99)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = body_mesh
+	mm.instance_count = count
+	var roof_mesh := BoxMesh.new()
+	roof_mesh.size = Vector3(1, 1, 1)
+	roof_mesh.material = _mat(Color(0.42, 0.30, 0.24), 0.9)
+	var mm_roof := MultiMesh.new()
+	mm_roof.transform_format = MultiMesh.TRANSFORM_3D
+	mm_roof.mesh = roof_mesh
+	mm_roof.instance_count = count
+	for i in range(count):
+		var t: Array = transforms[i]
+		var basis := Basis(Vector3.UP, t[5]).scaled(Vector3(t[3], t[4], t[3]))
+		mm.set_instance_transform(i, Transform3D(basis, Vector3(t[0], t[1] + t[4] * 0.5 - 0.5, t[2])))
+		mm.set_instance_color(i, colors[i])
+		var roof_basis := Basis(Vector3.UP, t[5]).scaled(Vector3(t[3] + 1.6, 1.5, t[3] + 1.6))
+		mm_roof.set_instance_transform(i, Transform3D(roof_basis, Vector3(t[0], t[1] + t[4] + 0.2, t[2])))
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	add_child(mmi)
+	var mmi_roof := MultiMeshInstance3D.new()
+	mmi_roof.multimesh = mm_roof
+	add_child(mmi_roof)

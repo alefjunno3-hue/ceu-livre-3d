@@ -1,5 +1,10 @@
 # Novidades do Céu Livre 3D
 
+## [0.10.1] - 2026-12-30
+
+- 🌵 Caruaru sem mar: o Agreste agora é planalto seco de caatinga, como no mapa de Pernambuco — mar só no litoral.
+- 🎛️ Controles reorganizados: botões da direita compactos e acelerador mais baixo, sem sobreposição.
+
 ## [0.10.0] - 2026-12-30
 
 - 🏙️ Caruaru no mapa, no Agreste: cidade com feira, Morro Bom Jesus, Alto do Moura e a BR-232 ligando ao Recife.

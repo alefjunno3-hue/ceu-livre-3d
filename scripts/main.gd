@@ -8,7 +8,7 @@ const TERRAIN_RES := 192
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.10.0"
+const APP_VERSION := "0.10.1"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -176,8 +176,13 @@ func terrain_height(x: float, z: float) -> float:
 	h = lerpf(h, recife, blend)
 	# Platô do aeroporto do Recife (Guararapes, pista 18/36)
 	h = _flatten(h, x, z, -380.0, 980.0, 780.0, 8.0)
+	# Agreste pernambucano: planalto seco a oeste, sem mar (Caruaru é interior!)
+	var agreste: float = clampf((-x - 1150.0) / 900.0, 0.0, 1.0)
+	agreste = agreste * agreste * (3.0 - 2.0 * agreste)
+	var plateau := 38.0 + noise.get_noise_2d(x * 1.2 + 300.0, z * 1.2) * 26.0
+	h = lerpf(h, maxf(h, plateau), agreste)
 	# Caruaru, no Agreste (oeste do mapa)
-	h = _flatten(h, x, z, -2350.0, 350.0, 720.0, 34.0)
+	h = _flatten(h, x, z, -2350.0, 350.0, 720.0, 38.0)
 	return h
 
 
@@ -324,6 +329,8 @@ void fragment() {
 	vec3 urban_col = mix(vec3(0.50, 0.48, 0.45), vec3(0.34, 0.34, 0.35), street * 0.7);
 	urban_col *= 0.82 + detail * 0.36;
 	col = mix(col, urban_col, urban_mask * 0.92);
+	float caatinga = smoothstep(-1250.0, -2050.0, world_pos.x);
+	col = mix(col, vec3(0.52, 0.44, 0.24) * (0.82 + detail * 0.36), caatinga * 0.75);
 	float slope = 1.0 - normal_w.y;
 	col = mix(col, vec3(0.32, 0.29, 0.27), smoothstep(0.28, 0.55, slope) * 0.8);
 	col *= 0.80 + detail * 0.42;
@@ -342,7 +349,7 @@ void fragment() {
 
 func _build_ocean() -> void:
 	var mesh := PlaneMesh.new()
-	mesh.size = Vector2(24000, 24000)
+	mesh.size = Vector2(15000, 15000)
 	mesh.subdivide_width = 96
 	mesh.subdivide_depth = 96
 	var shader := Shader.new()
@@ -393,7 +400,7 @@ void fragment() {
 	mesh.material = mat
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
-	mi.position.y = 0.0
+	mi.position = Vector3(3200.0, 0.0, 0.0)
 	mi.name = "Mar"
 	add_child(mi)
 
@@ -1196,8 +1203,8 @@ func _build_hud() -> void:
 	throttle_track = Panel.new()
 	throttle_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	throttle_track.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
-	throttle_track.position = Vector2(-126, -330)
-	throttle_track.size = Vector2(72, 300)
+	throttle_track.position = Vector2(-126, -292)
+	throttle_track.size = Vector2(72, 262)
 	throttle_track.add_theme_stylebox_override("panel", _panel_style(Color(0.04, 0.12, 0.22, 0.42), 36))
 	root.add_child(throttle_track)
 	throttle_knob = Panel.new()
@@ -1214,11 +1221,11 @@ func _build_hud() -> void:
 	root.add_child(throttle_bar)
 	_build_minimap(root)
 	# Botões
-	_make_button(root, "CÂMERA", Vector2(-250, 18), true, func() -> void:
+	_make_button(root, "CÂMERA", Vector2(-250, 14), true, func() -> void:
 		camera_mode = (camera_mode + 1) % 3
 		_show_message(["Câmera de perseguição", "Câmera da cabine", "Câmera cinematográfica"][camera_mode]))
-	_make_button(root, "REINICIAR", Vector2(-250, 86), true, func() -> void: _reset_plane())
-	_make_button(root, "DESAFIO", Vector2(-250, 154), true, func() -> void:
+	_make_button(root, "REINICIAR", Vector2(-250, 70), true, func() -> void: _reset_plane())
+	_make_button(root, "DESAFIO", Vector2(-250, 126), true, func() -> void:
 		challenge_active = not challenge_active
 		ring_index = 0
 		for ring in rings:
@@ -1227,16 +1234,16 @@ func _build_hud() -> void:
 		_show_message("Desafio dos anéis: siga o anel dourado!" if challenge_active else "Voo livre: explore o arquipélago!"))
 	land_button = Button.new()
 	land_button.text = "🛬 POUSAR AUTO"
-	land_button.custom_minimum_size = Vector2(196, 56)
+	land_button.custom_minimum_size = Vector2(196, 50)
 	land_button.add_theme_font_size_override("font_size", 22)
 	land_button.add_theme_stylebox_override("normal", _panel_style(Color(0.10, 0.55, 0.28, 0.92), 16))
 	land_button.add_theme_stylebox_override("pressed", _panel_style(Color(0.06, 0.38, 0.19, 0.95), 16))
 	land_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
-	land_button.position = Vector2(-250, 222)
+	land_button.position = Vector2(-250, 182)
 	land_button.visible = false
 	land_button.pressed.connect(_toggle_autopilot)
-	_make_button(root, "⚙ CONFIG", Vector2(-250, 290), true, func() -> void: _toggle_profile(root))
-	_make_button(root, "🧭 GPS", Vector2(-250, 358), true, func() -> void: _cycle_gps())
+	_make_button(root, "⚙ CONFIG", Vector2(-250, 238), true, func() -> void: _toggle_profile(root))
+	_make_button(root, "🧭 GPS", Vector2(-250, 294), true, func() -> void: _cycle_gps())
 	_build_splash(root)
 	root.add_child(land_button)
 
@@ -1244,7 +1251,7 @@ func _build_hud() -> void:
 func _make_button(parent: Control, text: String, pos: Vector2, right: bool, action: Callable) -> void:
 	var button := Button.new()
 	button.text = text
-	button.custom_minimum_size = Vector2(196, 56)
+	button.custom_minimum_size = Vector2(196, 50)
 	button.add_theme_font_size_override("font_size", 24)
 	button.add_theme_stylebox_override("normal", _panel_style(Color(0.04, 0.12, 0.22, 0.62), 16))
 	button.add_theme_stylebox_override("pressed", _panel_style(Color(0.88, 0.20, 0.22, 0.85), 16))
@@ -1351,7 +1358,7 @@ func _input(event: InputEvent) -> void:
 				if autopilot:
 					autopilot = false
 					_show_message("Piloto automático desligado — você assumiu!")
-			elif touch.position.x > view.x - 190.0 and touch.position.y > view.y - 380.0 and throttle_touch_id == -1:
+			elif touch.position.x > view.x - 190.0 and touch.position.y > view.y - 340.0 and throttle_touch_id == -1:
 				throttle_touch_id = touch.index
 				_update_throttle_touch(touch.position, view)
 		else:
@@ -1383,7 +1390,7 @@ func _update_joystick(pos: Vector2, center: Vector2) -> void:
 
 
 func _update_throttle_touch(pos: Vector2, view: Vector2) -> void:
-	throttle = clampf(1.0 - (pos.y - (view.y - 330.0)) / 300.0, 0.0, 1.0)
+	throttle = clampf(1.0 - (pos.y - (view.y - 292.0)) / 262.0, 0.0, 1.0)
 
 
 func _process(delta: float) -> void:
@@ -1723,7 +1730,7 @@ func _update_hud() -> void:
 					gps_beacon.visible = false
 	_update_place()
 	joy_knob.position = Vector2(52, 52) + joy_value * 52.0
-	throttle_knob.position = Vector2(0, (1.0 - throttle) * 244.0)
+	throttle_knob.position = Vector2(0, (1.0 - throttle) * 206.0)
 	if land_button:
 		var dist_airport := Vector2(plane.global_position.x + 380.0, plane.global_position.z - 980.0).length()
 		land_button.visible = autopilot or (not on_ground and not crashed and dist_airport < 1100.0 and plane.global_position.y < 320.0)
@@ -1743,6 +1750,7 @@ func _setup_screenshot_pose() -> void:
 		8: [Vector3(938, 34, 1280), 0.0, -0.06, 0.0, Vector3(6, 8, 40), true],
 		9: [Vector3(-380, 40, 1150), 0.0, 0.0, 0.0, Vector3(0, 6, 30), true],
 		10: [Vector3(-380, 70, 1500), 0.0, -0.05, 0.0, Vector3(0, 6, 26), true],
+		11: [Vector3(-1900, 190, 350), 1.57, 0.0, 0.18, Vector3(6, 10, 46), false],
 	}
 	var pose: Array = poses.get(screenshot_shot, poses[1])
 	plane.global_position = pose[0]

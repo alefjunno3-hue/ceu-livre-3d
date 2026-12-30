@@ -1,6 +1,6 @@
 # Novidades do Céu Livre 3D
 
-## [0.6.0] - 2026-12-30
+## [0.6.1] - 2026-12-30
 
 - 🏙️ Região Metropolitana inteira: Jaboatão, Paulista, Camaragibe, São Lourenço da Mata, Moreno, Abreu e Lima/Igarassu e Olinda, com milhares de casas e solo urbano com malha de ruas (acabou a grama na cidade!).
 - ⚡ Performance: sombras e antisserrilhado otimizados e cidade em malha única — voo sem travadas.

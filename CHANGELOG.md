@@ -1,5 +1,9 @@
 # Novidades do Céu Livre 3D
 
+## [0.9.1] - 2026-12-30
+
+- 🌫️ Névoa atmosférica por altitude (segundo código do Alef): quanto mais alto, mais a névoa aumenta e fica azulada, como na atmosfera de verdade.
+
 ## [0.9.0] - 2026-12-30
 
 - ✈️ Física de voo mais realista (a partir do código enviado pelo Alef): sustentação que depende da velocidade e do ângulo de ataque, arrasto ao subir e curvar, comandos que respondem mais com velocidade e efeito solo — aquele colchão de ar que amortece a descida perto da pista, deixando o pouso mais suave e natural.

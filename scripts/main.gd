@@ -8,7 +8,7 @@ const TERRAIN_RES := 192
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.9.0"
+const APP_VERSION := "0.9.1"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -46,6 +46,7 @@ var stats := {"flight_seconds": 0.0, "flights": 0, "landings": 0, "crashes": 0,
 	"max_altitude": 0.0, "max_speed": 0.0, "sound": true, "shadows": true}
 var stats_save_timer := 0.0
 var profile_panel: Panel
+var world_env: Environment
 var profile_label: Label
 var accel_smooth := 0.0
 var foam_rings: Array = []
@@ -403,6 +404,7 @@ func _build_environment() -> void:
 	env.adjustment_saturation = 1.20
 	var we := WorldEnvironment.new()
 	we.environment = env
+	world_env = env
 	add_child(we)
 
 	var sun := DirectionalLight3D.new()
@@ -1324,6 +1326,13 @@ func _process(delta: float) -> void:
 	frame_count += 1
 	_animate_ambient(delta)
 	_update_engine_audio(delta)
+	if world_env and plane:
+		# Névoa atmosférica: aumenta e azula com a altitude (código do Alef, escala do jogo)
+		var altitude := plane.global_position.y
+		world_env.fog_density = clampf(0.00010 + altitude * 0.00000020, 0.00008, 0.00030)
+		var height_factor := clampf(altitude / 650.0, 0.0, 1.0)
+		world_env.fog_light_color = Color(0.74, 0.80, 0.90).srgb_to_linear().lerp(
+			Color(0.55, 0.72, 0.95).srgb_to_linear(), height_factor * 0.55)
 	if screenshot_path == "" and not crashed and not update_required:
 		stats["flight_seconds"] = float(stats["flight_seconds"]) + delta
 		stats["max_altitude"] = maxf(float(stats["max_altitude"]), plane.global_position.y)

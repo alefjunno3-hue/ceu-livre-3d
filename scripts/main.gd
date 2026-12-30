@@ -8,7 +8,7 @@ const TERRAIN_RES := 192
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.1.2"
+const APP_VERSION := "0.2.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -27,6 +27,11 @@ var score := 0
 var clouds: Array = []
 var boats: Array = []
 var cars: Array = []
+var people: Array = []
+var road_cars: Array = []
+var exploded := false
+var shake := 0.0
+var flash_light: OmniLight3D
 var ai_planes: Array = []
 var balloons: Array = []
 var discovered := {}
@@ -81,6 +86,7 @@ func _ready() -> void:
 	_build_airport()
 	_build_landmarks()
 	_build_traffic()
+	_build_people()
 	_build_clouds()
 	_build_rings()
 	_build_plane()
@@ -453,8 +459,8 @@ func _build_city() -> void:
 		for gz in range(-5, 6):
 			if rng.randf() < 0.18:
 				continue # praça / lote vazio
-			var x := 700.0 + gx * 74.0 + rng.randf_range(-8.0, 8.0)
-			var z := 600.0 + gz * 74.0 + rng.randf_range(-8.0, 8.0)
+			var x := 700.0 + (gx + 0.5) * 74.0 + rng.randf_range(-6.0, 6.0)
+			var z := 600.0 + (gz + 0.5) * 74.0 + rng.randf_range(-6.0, 6.0)
 			var dist_center := Vector2(gx, gz).length()
 			var height := rng.randf_range(18.0, 52.0) + maxf(0.0, 95.0 - dist_center * 20.0) * rng.randf()
 			var w := rng.randf_range(24.0, 40.0)
@@ -737,6 +743,8 @@ func _reset_plane() -> void:
 	speed = 46.0
 	throttle = 0.55
 	crashed = false
+	exploded = false
+	plane.visible = true
 	_show_message("Voo livre: explore o arquipélago!")
 	_update_camera(1.0)
 
@@ -928,7 +936,10 @@ func _process(delta: float) -> void:
 	frame_count += 1
 	_animate_ambient(delta)
 	if screenshot_path != "":
-		if frame_count == 30:
+		if screenshot_shot == 9 and frame_count == 26:
+			_explode()
+			camera.look_at(plane.global_position + Vector3(0, 5, 0), Vector3.UP)
+		if frame_count == (36 if screenshot_shot == 9 else 30):
 			_capture_screenshot()
 		return
 	if downloading_update and download_http:
@@ -1007,8 +1018,9 @@ func _process(delta: float) -> void:
 	var ground := maxf(terrain_height(plane.global_position.x, plane.global_position.z), 0.0)
 	if plane.global_position.y < ground + 2.3:
 		crashed = true
-		crash_timer = 1.6
-		_show_message("Você caiu! Reiniciando o voo…")
+		crash_timer = 2.8
+		_explode()
+		_show_message("💥 Você caiu! Reiniciando o voo…")
 	propeller.rotation.z -= (10.0 + throttle * 65.0) * delta
 	_check_ring()
 	_update_camera(delta)
@@ -1058,6 +1070,51 @@ func _animate_ambient(delta: float) -> void:
 		balloon.position.x += delta * 2.6
 		if balloon.position.x > 3200.0:
 			balloon.position.x = -3200.0
+	for person in people:
+		var pnode: Node3D = person[0]
+		var pdir: float = person[2]
+		if person[1] == 0:
+			pnode.position.x += pdir * delta
+			if pnode.position.x > 1075.0:
+				pnode.position.x = 325.0
+			if pnode.position.x < 325.0:
+				pnode.position.x = 1075.0
+		else:
+			pnode.position.z += pdir * delta
+			if pnode.position.z > 975.0:
+				pnode.position.z = 225.0
+			if pnode.position.z < 225.0:
+				pnode.position.z = 975.0
+		var swing := sin(elapsed * 7.0 + person[3]) * 0.55
+		(person[4] as Node3D).rotation.x = swing
+		(person[5] as Node3D).rotation.x = -swing
+		(person[6] as Node3D).rotation.x = -swing * 0.8
+		(person[7] as Node3D).rotation.x = swing * 0.8
+		pnode.position.y = person[8] + absf(sin(elapsed * 7.0 + person[3])) * 0.09
+	for rc in road_cars:
+		rc[2] = fposmod(rc[2] + rc[3] * delta, 2.0)
+		var t: float = rc[2] if rc[2] < 1.0 else 2.0 - rc[2]
+		var pts: Array = rc[1]
+		var total := 0.0
+		for seg in range(pts.size() - 1):
+			total += (pts[seg] as Vector3).distance_to(pts[seg + 1])
+		var dist := t * total
+		for seg in range(pts.size() - 1):
+			var a: Vector3 = pts[seg]
+			var b: Vector3 = pts[seg + 1]
+			var seg_len := a.distance_to(b)
+			if dist <= seg_len or seg == pts.size() - 2:
+				var pos := a.lerp(b, clampf(dist / maxf(seg_len, 0.01), 0.0, 1.0))
+				pos.y = maxf(terrain_height(pos.x, pos.z), 1.0) + 1.35
+				var node3: Node3D = rc[0]
+				var target := pos + (b - a).normalized() * (1.0 if rc[2] < 1.0 else -1.0)
+				target.y = pos.y
+				if pos.distance_to(target) > 0.1:
+					node3.look_at_from_position(pos, target, Vector3.UP)
+				break
+			dist -= seg_len
+	if flash_light and flash_light.light_energy > 0.01:
+		flash_light.light_energy = lerpf(flash_light.light_energy, 0.0, 1.0 - exp(-3.2 * delta))
 	if ring_index < rings.size():
 		var ring: MeshInstance3D = rings[ring_index]
 		var pulse := 1.0 + sin(elapsed * 4.0) * 0.045
@@ -1079,7 +1136,7 @@ func _check_ring() -> void:
 
 
 func _update_camera(delta: float) -> void:
-	plane.visible = camera_mode != 1
+	plane.visible = camera_mode != 1 and not exploded
 	var basis := _plane_basis()
 	if camera_mode == 1:
 		camera.global_position = plane.global_position + basis * Vector3(0, 1.25, -1.1)
@@ -1102,6 +1159,9 @@ func _update_camera(delta: float) -> void:
 		if camera.global_position.distance_to(look) > 0.5:
 			camera.look_at(look, Vector3.UP)
 		camera.fov = lerpf(camera.fov, 64.0 + speed * 0.13, 1.0 - exp(-2.0 * delta))
+	if shake > 0.01:
+		camera.global_position += Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * shake
+		shake = lerpf(shake, 0.0, 1.0 - exp(-2.6 * delta))
 
 
 func _update_hud() -> void:
@@ -1134,6 +1194,8 @@ func _setup_screenshot_pose() -> void:
 		5: [Vector3(-1050, 150, 1050), 2.16, 0.02, -0.30, Vector3(-8, 9, 40), false],
 		6: [Vector3(0, 650, 1950), 0.0, -0.10, 0.0, Vector3(0, 70, 190), true],
 		7: [Vector3(700, 185, 1080), 0.0, 0.0, 0.0, Vector3(0, 1.7, -0.5), true],
+		8: [Vector3(700, 24, 1010), 0.0, -0.08, 0.0, Vector3(6, 7, 38), true],
+		9: [Vector3(-380, 40, 1150), 0.0, 0.0, 0.0, Vector3(0, 6, 30), true],
 	}
 	var pose: Array = poses.get(screenshot_shot, poses[1])
 	plane.global_position = pose[0]
@@ -1149,6 +1211,8 @@ func _setup_screenshot_pose() -> void:
 	camera.look_at(plane.global_position + basis * Vector3(0, 1.2, -26.0), Vector3.UP)
 	camera.fov = 66.0
 	_update_hud()
+	if screenshot_shot == 9:
+		plane.global_position.y = maxf(terrain_height(plane.global_position.x, plane.global_position.z), 0.0) + 3.0
 	var hud := get_node_or_null("HUDLayer")
 	if hud and not pose[5]:
 		hud.visible = false
@@ -1425,10 +1489,10 @@ func _build_traffic() -> void:
 	# Carros nas ruas da cidade
 	var car_colors := [Color(0.9, 0.25, 0.2), Color(0.15, 0.4, 0.9), Color(0.95, 0.8, 0.15),
 		Color(0.92, 0.92, 0.94), Color(0.2, 0.75, 0.45), Color(0.95, 0.5, 0.1)]
-	for i in range(18):
+	for i in range(42):
 		var car := Node3D.new()
 		var horizontal := i % 2 == 0
-		var lane: float = -5.0 + float(rng.randi_range(0, 10)) * 74.0
+		var lane: float = float(rng.randi_range(-4, 4)) * 74.0
 		var dir := 1.0 if rng.randf() < 0.5 else -1.0
 		if horizontal:
 			car.position = Vector3(rng.randf_range(340.0, 1060.0), 11.2, 600.0 + lane + dir * 3.4)
@@ -1438,6 +1502,13 @@ func _build_traffic() -> void:
 			car.rotation.y = 0.0 if dir < 0.0 else deg_to_rad(180.0)
 		_box(car, Vector3(0, 0.75, 0), Vector3(2.0, 0.85, 4.4), _mat(car_colors[i % car_colors.size()], 0.35, 0.3))
 		_box(car, Vector3(0, 1.45, -0.2), Vector3(1.8, 0.7, 2.2), _mat(Color(0.10, 0.22, 0.38), 0.15, 0.5))
+		for wx in [-0.95, 0.95]:
+			for wz in [-1.45, 1.45]:
+				_cylinder(car, Vector3(wx, 0.38, wz), 0.38, 0.38, 0.3, _mat(Color(0.05, 0.05, 0.06), 0.9), Vector3(0, 0, deg_to_rad(90)), 12)
+		_box(car, Vector3(-0.62, 0.78, -2.22), Vector3(0.42, 0.3, 0.08), _emissive(Color(1, 0.95, 0.7), Color(1, 0.9, 0.55), 1.6))
+		_box(car, Vector3(0.62, 0.78, -2.22), Vector3(0.42, 0.3, 0.08), _emissive(Color(1, 0.95, 0.7), Color(1, 0.9, 0.55), 1.6))
+		_box(car, Vector3(-0.62, 0.78, 2.22), Vector3(0.42, 0.28, 0.08), _emissive(Color(0.9, 0.1, 0.1), Color(0.9, 0.08, 0.08), 1.4))
+		_box(car, Vector3(0.62, 0.78, 2.22), Vector3(0.42, 0.28, 0.08), _emissive(Color(0.9, 0.1, 0.1), Color(0.9, 0.08, 0.08), 1.4))
 		add_child(car)
 		cars.append([car, 0 if horizontal else 1, lane, dir * rng.randf_range(11.0, 19.0)])
 	# Outros aviões voando pelo arquipélago
@@ -1471,3 +1542,201 @@ func _build_traffic() -> void:
 		_box(balloon, Vector3(0, -13.5, 0), Vector3(3.2, 2.6, 3.2), _mat(Color(0.45, 0.30, 0.16), 0.85))
 		add_child(balloon)
 		balloons.append(balloon)
+
+
+# ---------------------------------------------------------------- pessoas e explosão
+func _build_people() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 777
+	var shirt_colors := [Color(0.9, 0.3, 0.25), Color(0.2, 0.45, 0.9), Color(0.95, 0.8, 0.2),
+		Color(0.25, 0.75, 0.45), Color(0.9, 0.55, 0.85), Color(0.95, 0.95, 0.95), Color(0.95, 0.5, 0.12)]
+	var skin_colors := [Color(0.98, 0.80, 0.62), Color(0.85, 0.62, 0.45), Color(0.62, 0.42, 0.30), Color(0.45, 0.30, 0.20)]
+	for i in range(96):
+		var person := Node3D.new()
+		var horizontal := i % 2 == 0
+		var lane: float = float(rng.randi_range(-4, 4)) * 74.0
+		var dir := 1.0 if rng.randf() < 0.5 else -1.0
+		var base_y := 10.55
+		if horizontal:
+			person.position = Vector3(rng.randf_range(340.0, 1060.0), base_y, 600.0 + lane + (9.0 if dir > 0.0 else -9.0))
+			person.rotation.y = deg_to_rad(90.0) * dir
+		else:
+			person.position = Vector3(700.0 + lane + (9.0 if dir > 0.0 else -9.0), base_y, rng.randf_range(240.0, 960.0))
+			person.rotation.y = deg_to_rad(180.0) if dir > 0.0 else 0.0
+		var shirt := _mat(shirt_colors[i % shirt_colors.size()], 0.8)
+		var pants := _mat(Color(0.16, 0.20, 0.38) if i % 3 else Color(0.25, 0.25, 0.28), 0.85)
+		# Tronco e cabeça
+		var torso := CapsuleMesh.new()
+		torso.radius = 0.30
+		torso.height = 1.05
+		torso.material = shirt
+		var torso_mi := MeshInstance3D.new()
+		torso_mi.mesh = torso
+		torso_mi.position = Vector3(0, 1.12, 0)
+		person.add_child(torso_mi)
+		_sphere(person, Vector3(0, 1.82, 0), 0.27, _mat(skin_colors[i % skin_colors.size()], 0.7))
+		_sphere(person, Vector3(0, 1.95, 0.03), 0.28, _mat(Color(0.12, 0.09, 0.07), 0.9), Vector3(1, 0.72, 1))
+		# Pernas e braços articulados (balançam ao andar)
+		var limbs: Array = []
+		for side in [-1.0, 1.0]:
+			var leg := Node3D.new()
+			leg.position = Vector3(side * 0.16, 0.82, 0)
+			_box(leg, Vector3(0, -0.40, 0), Vector3(0.24, 0.82, 0.26), pants)
+			person.add_child(leg)
+			limbs.append(leg)
+		for side in [-1.0, 1.0]:
+			var arm := Node3D.new()
+			arm.position = Vector3(side * 0.40, 1.48, 0)
+			_box(arm, Vector3(0, -0.34, 0), Vector3(0.19, 0.72, 0.21), shirt)
+			person.add_child(arm)
+			limbs.append(arm)
+		person.scale = Vector3.ONE * 1.3
+		add_child(person)
+		people.append([person, 0 if horizontal else 1, dir * rng.randf_range(2.2, 3.6),
+			rng.randf() * TAU, limbs[0], limbs[1], limbs[2], limbs[3], base_y])
+	# Carros na estrada aeroporto <-> cidade
+	var road_points := [Vector3(-300, 0, 980), Vector3(0, 0, 1060), Vector3(330, 0, 880), Vector3(560, 0, 700)]
+	var car_colors := [Color(0.9, 0.25, 0.2), Color(0.15, 0.4, 0.9), Color(0.95, 0.8, 0.15),
+		Color(0.92, 0.92, 0.94), Color(0.2, 0.75, 0.45), Color(0.95, 0.5, 0.1)]
+	for i in range(10):
+		var car := Node3D.new()
+		_box(car, Vector3(0, 0.75, 0), Vector3(2.0, 0.85, 4.4), _mat(car_colors[i % car_colors.size()], 0.35, 0.3))
+		_box(car, Vector3(0, 1.45, -0.2), Vector3(1.8, 0.7, 2.2), _mat(Color(0.10, 0.22, 0.38), 0.15, 0.5))
+		for wx in [-0.95, 0.95]:
+			for wz in [-1.45, 1.45]:
+				_cylinder(car, Vector3(wx, 0.38, wz), 0.38, 0.38, 0.3, _mat(Color(0.05, 0.05, 0.06), 0.9), Vector3(0, 0, deg_to_rad(90)), 12)
+		_box(car, Vector3(-0.62, 0.78, -2.22), Vector3(0.42, 0.3, 0.08), _emissive(Color(1, 0.95, 0.7), Color(1, 0.9, 0.55), 1.6))
+		_box(car, Vector3(0.62, 0.78, -2.22), Vector3(0.42, 0.3, 0.08), _emissive(Color(1, 0.95, 0.7), Color(1, 0.9, 0.55), 1.6))
+		add_child(car)
+		road_cars.append([car, road_points, rng.randf() * 2.0, rng.randf_range(0.016, 0.026)])
+
+
+func _explode() -> void:
+	exploded = true
+	plane.visible = false
+	shake = 1.6
+	var origin := plane.global_position + Vector3(0, 1.5, 0)
+	# Bola de fogo
+	var fire := GPUParticles3D.new()
+	fire.amount = 140
+	fire.lifetime = 1.1
+	fire.one_shot = true
+	fire.explosiveness = 0.92
+	var fm := ParticleProcessMaterial.new()
+	fm.direction = Vector3(0, 1, 0)
+	fm.spread = 180.0
+	fm.initial_velocity_min = 9.0
+	fm.initial_velocity_max = 30.0
+	fm.gravity = Vector3(0, 7.0, 0)
+	fm.damping_min = 4.0
+	fm.damping_max = 8.0
+	fm.scale_min = 1.6
+	fm.scale_max = 3.6
+	var grad := Gradient.new()
+	grad.set_color(0, Color(1.0, 0.95, 0.55, 1.0))
+	grad.set_color(1, Color(0.95, 0.25, 0.05, 0.0))
+	grad.add_point(0.45, Color(1.0, 0.55, 0.10, 0.95))
+	var ramp := GradientTexture1D.new()
+	ramp.gradient = grad
+	fm.color_ramp = ramp
+	fire.process_material = fm
+	var fire_mesh := SphereMesh.new()
+	fire_mesh.radius = 1.0
+	fire_mesh.height = 2.0
+	fire_mesh.radial_segments = 10
+	fire_mesh.rings = 6
+	var fire_mat := StandardMaterial3D.new()
+	fire_mat.shading_mode = StandardMaterial3D.SHADING_MODE_UNSHADED
+	fire_mat.vertex_color_use_as_albedo = true
+	fire_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fire_mesh.material = fire_mat
+	fire.draw_pass_1 = fire_mesh
+	fire.global_position = origin
+	add_child(fire)
+	fire.emitting = true
+	# Fumaça
+	var smoke := GPUParticles3D.new()
+	smoke.amount = 70
+	smoke.lifetime = 2.6
+	smoke.one_shot = true
+	smoke.explosiveness = 0.75
+	var sm := ParticleProcessMaterial.new()
+	sm.direction = Vector3(0, 1, 0)
+	sm.spread = 55.0
+	sm.initial_velocity_min = 5.0
+	sm.initial_velocity_max = 15.0
+	sm.gravity = Vector3(0, 3.5, 0)
+	sm.damping_min = 1.5
+	sm.damping_max = 3.0
+	sm.scale_min = 2.4
+	sm.scale_max = 5.0
+	var sgrad := Gradient.new()
+	sgrad.set_color(0, Color(0.16, 0.16, 0.18, 0.85))
+	sgrad.set_color(1, Color(0.35, 0.35, 0.38, 0.0))
+	var sramp := GradientTexture1D.new()
+	sramp.gradient = sgrad
+	sm.color_ramp = sramp
+	smoke.process_material = sm
+	var smoke_mesh := SphereMesh.new()
+	smoke_mesh.radius = 1.0
+	smoke_mesh.height = 2.0
+	smoke_mesh.radial_segments = 10
+	smoke_mesh.rings = 6
+	var smoke_mat := StandardMaterial3D.new()
+	smoke_mat.shading_mode = StandardMaterial3D.SHADING_MODE_UNSHADED
+	smoke_mat.vertex_color_use_as_albedo = true
+	smoke_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	smoke_mesh.material = smoke_mat
+	smoke.draw_pass_1 = smoke_mesh
+	smoke.global_position = origin
+	add_child(smoke)
+	smoke.emitting = true
+	# Clarão
+	if not flash_light:
+		flash_light = OmniLight3D.new()
+		flash_light.light_color = Color(1.0, 0.62, 0.25)
+		flash_light.omni_range = 130.0
+		add_child(flash_light)
+	flash_light.global_position = origin + Vector3(0, 6, 0)
+	flash_light.light_energy = 9.0
+	# Som da explosão (gerado por código)
+	var boom := AudioStreamPlayer.new()
+	boom.stream = _make_boom_sound()
+	boom.volume_db = -4.0
+	add_child(boom)
+	boom.play()
+	var motor := get_node_or_null("Motor") as AudioStreamPlayer
+	if motor:
+		motor.stop()
+		get_tree().create_timer(2.8).timeout.connect(func() -> void:
+			if motor:
+				motor.play())
+	# Limpeza das partículas
+	get_tree().create_timer(4.0).timeout.connect(func() -> void:
+		if is_instance_valid(fire):
+			fire.queue_free()
+		if is_instance_valid(smoke):
+			smoke.queue_free()
+		if is_instance_valid(boom):
+			boom.queue_free())
+
+
+func _make_boom_sound() -> AudioStreamWAV:
+	var rate := 22050
+	var frames := int(rate * 1.6)
+	var data := PackedByteArray()
+	data.resize(frames * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 42
+	var low := 0.0
+	for i in range(frames):
+		var t := float(i) / rate
+		var env := exp(-t * 3.4)
+		low = lerpf(low, rng.randf_range(-1.0, 1.0), 0.08)
+		var sample := clampf((low * 2.4 + sin(t * TAU * 46.0) * 0.7 * exp(-t * 5.0)) * env, -1.0, 1.0)
+		data.encode_s16(i * 2, int(sample * 30000.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.data = data
+	return stream

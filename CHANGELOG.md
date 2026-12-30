@@ -1,5 +1,12 @@
 # Novidades do Céu Livre 3D
 
+## [0.2.0] - 2026-12-30
+
+- 💥 Explosão ao cair: bola de fogo, fumaça, clarão, tremida de câmera e som de explosão.
+- Cidade viva: pessoas andando nas calçadas com pernas e braços balançando.
+- Muito mais carros nas ruas (com rodas, faróis e lanternas) e carros na estrada aeroporto–cidade.
+- Prédios alinhados nas quadras, liberando as ruas.
+
 ## [0.1.2] - 2026-12-30
 
 - Correção dos controles de toque: joystick VOO e acelerador MOTOR agora respondem ao toque (os painéis do HUD estavam bloqueando).

@@ -8,7 +8,7 @@ const TERRAIN_RES := 192
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.3.0"
+const APP_VERSION := "0.4.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -40,6 +40,8 @@ var vertical_speed := 0.0
 var land_button: Button
 var joy_origin := Vector2.ZERO
 var joy_active := false
+var birds: Array = []
+var foam_rings: Array = []
 var ai_planes: Array = []
 var balloons: Array = []
 var discovered := {}
@@ -95,6 +97,7 @@ func _ready() -> void:
 	_build_landmarks()
 	_build_traffic()
 	_build_people()
+	_build_life()
 	_build_clouds()
 	_build_rings()
 	_build_plane()
@@ -202,10 +205,41 @@ func _build_terrain() -> void:
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var mat := StandardMaterial3D.new()
-	mat.vertex_color_use_as_albedo = true
-	mat.vertex_color_is_srgb = true
-	mat.roughness = 0.95
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+render_mode diffuse_lambert, specular_disabled;
+varying vec3 world_pos;
+varying vec3 normal_w;
+varying vec4 vcolor;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x),
+		mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+}
+void vertex() {
+	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	normal_w = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+	vcolor = COLOR;
+}
+void fragment() {
+	float patch = vnoise(world_pos.xz * 0.012);
+	float detail = vnoise(world_pos.xz * 0.55) * 0.6 + vnoise(world_pos.xz * 0.09) * 0.4;
+	vec3 col = vcolor.rgb;
+	float greenish = clamp(col.g - col.r, 0.0, 1.0) * 3.0;
+	col = mix(col, vec3(0.30, 0.34, 0.10), smoothstep(0.55, 0.85, patch) * greenish * 0.55);
+	col = mix(col, vec3(0.05, 0.20, 0.07), smoothstep(0.35, 0.05, patch) * greenish * 0.45);
+	float slope = 1.0 - normal_w.y;
+	col = mix(col, vec3(0.32, 0.29, 0.27), smoothstep(0.28, 0.55, slope) * 0.8);
+	col *= 0.80 + detail * 0.42;
+	ALBEDO = col;
+	ROUGHNESS = 0.96;
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
 	mesh.surface_set_material(0, mat)
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
@@ -222,21 +256,38 @@ func _build_ocean() -> void:
 	shader.code = """
 shader_type spatial;
 render_mode depth_draw_opaque, specular_schlick_ggx;
-uniform vec4 deep : source_color = vec4(0.0015, 0.051, 0.20, 0.95);
-uniform vec4 shallow : source_color = vec4(0.006, 0.26, 0.42, 0.92);
+uniform vec4 deep : source_color = vec4(0.002, 0.045, 0.16, 1.0);
+uniform vec4 shallow : source_color = vec4(0.01, 0.30, 0.42, 1.0);
+uniform vec4 sky_reflect : source_color = vec4(0.30, 0.45, 0.62, 1.0);
 varying vec3 world_pos;
+float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float vnoise(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p);
+	vec2 u = f * f * (3.0 - 2.0 * f);
+	return mix(mix(hash(i), hash(i + vec2(1, 0)), u.x),
+		mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), u.x), u.y);
+}
 void vertex() {
 	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	VERTEX.y += sin(world_pos.x * 0.045 + TIME * 1.4) * 0.35
 		+ cos(world_pos.z * 0.038 + TIME * 1.1) * 0.35;
 }
 void fragment() {
-	float fres = pow(1.0 - dot(NORMAL, VIEW), 2.0);
-	float sparkle = sin(world_pos.x * 0.16 + TIME * 1.6) * sin(world_pos.z * 0.13 - TIME * 1.3);
-	vec4 col = mix(deep, shallow, clamp(fres * 0.85 + sparkle * 0.05, 0.0, 1.0));
-	ALBEDO = col.rgb;
-	ROUGHNESS = 0.12;
-	SPECULAR = 0.85;
+	vec2 p1 = world_pos.xz * 0.045 + vec2(TIME * 0.55, TIME * 0.32);
+	vec2 p2 = world_pos.xz * 0.11 - vec2(TIME * 0.42, TIME * 0.66);
+	float e = 0.35;
+	float h = vnoise(p1) + vnoise(p2) * 0.6;
+	float hx = vnoise(p1 + vec2(e, 0.0)) + vnoise(p2 + vec2(e, 0.0)) * 0.6;
+	float hz = vnoise(p1 + vec2(0.0, e)) + vnoise(p2 + vec2(0.0, e)) * 0.6;
+	vec3 n = normalize(vec3((h - hx) * 0.38, 1.0, (h - hz) * 0.38));
+	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
+	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	vec3 col = mix(deep.rgb, shallow.rgb, clamp(h * 0.45, 0.0, 1.0));
+	col = mix(col, sky_reflect.rgb, clamp(fres * 0.85, 0.0, 1.0));
+	ALBEDO = col;
+	ROUGHNESS = 0.20;
+	SPECULAR = 0.65;
+	METALLIC = 0.05;
 }
 """
 	var mat := ShaderMaterial.new()
@@ -251,11 +302,11 @@ void fragment() {
 
 func _build_environment() -> void:
 	var sky_mat := ProceduralSkyMaterial.new()
-	sky_mat.sky_top_color = Color(0.10, 0.38, 0.82).srgb_to_linear()
-	sky_mat.sky_horizon_color = Color(0.52, 0.74, 0.92).srgb_to_linear()
+	sky_mat.sky_top_color = Color(0.06, 0.30, 0.72).srgb_to_linear()
+	sky_mat.sky_horizon_color = Color(0.78, 0.82, 0.90).srgb_to_linear()
 	sky_mat.ground_bottom_color = Color(0.10, 0.30, 0.45).srgb_to_linear()
-	sky_mat.ground_horizon_color = Color(0.55, 0.75, 0.90).srgb_to_linear()
-	sky_mat.sun_angle_max = 18.0
+	sky_mat.ground_horizon_color = Color(0.70, 0.76, 0.86).srgb_to_linear()
+	sky_mat.sun_angle_max = 24.0
 	sky_mat.sun_curve = 0.06
 	var sky := Sky.new()
 	sky.sky_material = sky_mat
@@ -263,27 +314,27 @@ func _build_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
-	env.ambient_light_energy = 0.5
+	env.ambient_light_energy = 0.58
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	env.fog_enabled = true
-	env.fog_light_color = Color(0.60, 0.75, 0.90).srgb_to_linear()
-	env.fog_density = 0.00010
+	env.fog_light_color = Color(0.74, 0.80, 0.90).srgb_to_linear()
+	env.fog_density = 0.00013
 	env.tonemap_mode = Environment.TONE_MAPPER_ACES
 	env.glow_enabled = true
 	env.adjustment_enabled = true
 	env.adjustment_brightness = 0.94
-	env.adjustment_contrast = 1.10
-	env.adjustment_saturation = 1.14
+	env.adjustment_contrast = 1.13
+	env.adjustment_saturation = 1.20
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
 	var sun := DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-48.0, -35.0, 0.0)
-	sun.light_energy = 1.05
-	sun.light_color = Color(1.0, 0.94, 0.84).srgb_to_linear()
+	sun.rotation_degrees = Vector3(-36.0, -52.0, 0.0)
+	sun.light_energy = 1.22
+	sun.light_color = Color(1.0, 0.92, 0.80).srgb_to_linear()
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 900.0
+	sun.directional_shadow_max_distance = 1400.0
 	sun.shadow_bias = 0.06
 	sun.shadow_normal_bias = 2.5
 	add_child(sun)
@@ -431,17 +482,29 @@ func _build_vegetation() -> void:
 func _facade_texture(base: Color, window: Color, seed_value: int) -> StandardMaterial3D:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_value
-	var img := Image.create(96, 192, false, Image.FORMAT_RGB8)
+	var img := Image.create(128, 256, false, Image.FORMAT_RGB8)
 	img.fill(base)
-	for row in range(12):
-		for col in range(6):
-			var lit := rng.randf() < 0.28
-			var c := Color(1.0, 0.85, 0.45) if lit else window
-			img.fill_rect(Rect2i(6 + col * 15, 8 + row * 15, 9, 10), c)
+	for row in range(14):
+		var y := 10 + row * 17
+		img.fill_rect(Rect2i(0, y + 13, 128, 2), base.darkened(0.28))
+		for col in range(7):
+			var x := 7 + col * 17
+			img.fill_rect(Rect2i(x - 1, y - 1, 13, 14), base.darkened(0.35))
+			var r := rng.randf()
+			var c := window
+			if r < 0.22:
+				c = Color(1.0, 0.82, 0.42)
+			elif r < 0.45:
+				c = window.lightened(0.45)
+			elif r < 0.6:
+				c = window.darkened(0.35)
+			img.fill_rect(Rect2i(x, y, 11, 12), c)
+			img.fill_rect(Rect2i(x, y, 11, 3), c.lightened(0.35))
+	img.fill_rect(Rect2i(0, 238, 128, 18), base.darkened(0.45))
 	var mat := StandardMaterial3D.new()
 	mat.albedo_texture = ImageTexture.create_from_image(img)
-	mat.roughness = 0.55
-	mat.metallic = 0.15
+	mat.roughness = 0.42
+	mat.metallic = 0.22
 	return mat
 
 
@@ -597,10 +660,10 @@ func _build_clouds() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 31337
 	var cloud_mat := StandardMaterial3D.new()
-	cloud_mat.albedo_color = Color(0.97, 0.98, 1.0, 0.62).srgb_to_linear()
+	cloud_mat.albedo_color = Color(1.0, 0.96, 0.92, 0.58).srgb_to_linear()
 	cloud_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	cloud_mat.roughness = 1.0
-	for i in range(64):
+	for i in range(84):
 		var cloud := Node3D.new()
 		cloud.position = Vector3(rng.randf_range(-3100.0, 3100.0),
 			rng.randf_range(280.0, 520.0), rng.randf_range(-3100.0, 3100.0))
@@ -719,6 +782,29 @@ func _build_plane() -> void:
 		propeller.add_child(pivot)
 		_box(pivot, Vector3(0, 1.55, 0), Vector3(0.34, 2.9, 0.10), dark, Vector3(0, deg_to_rad(18), 0))
 		_box(pivot, Vector3(0, 2.88, 0), Vector3(0.36, 0.34, 0.11), _mat(Color(1.0, 0.82, 0.15), 0.4))
+	# Disco translúcido da hélice girando + detalhes
+	var prop_disk := CylinderMesh.new()
+	prop_disk.top_radius = 3.05
+	prop_disk.bottom_radius = 3.05
+	prop_disk.height = 0.04
+	prop_disk.radial_segments = 36
+	var disk_mat := StandardMaterial3D.new()
+	disk_mat.albedo_color = Color(0.08, 0.08, 0.10, 0.16).srgb_to_linear()
+	disk_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	disk_mat.shading_mode = StandardMaterial3D.SHADING_MODE_UNSHADED
+	prop_disk.material = disk_mat
+	var disk_mi := MeshInstance3D.new()
+	disk_mi.mesh = prop_disk
+	disk_mi.rotation_degrees = Vector3(90, 0, 0)
+	disk_mi.position = Vector3(0, 0, -4.62)
+	disk_mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	plane.add_child(disk_mi)
+	for side in [-1.0, 1.0]:
+		for wi in range(3):
+			_box(plane, Vector3(side * 1.02, 0.42, 0.7 + wi * 0.85), Vector3(0.06, 0.42, 0.55), glass)
+		_cylinder(plane, Vector3(side * 0.75, -0.85, -3.1), 0.09, 0.09, 0.8, dark, Vector3(deg_to_rad(80), 0, 0), 10)
+	_cylinder(plane, Vector3(0, 1.55, 1.2), 0.02, 0.05, 0.9, dark, Vector3(deg_to_rad(-18), 0, 0), 8)
+	_sphere(plane, Vector3(0, 1.05, 2.6), 0.12, _emissive(Color(1, 0.2, 0.2), Color(1, 0.1, 0.1), 2.4))
 	# Trem de pouso
 	for side in [-1.0, 1.0]:
 		_cylinder(plane, Vector3(side * 1.25, -1.25, -1.5), 0.09, 0.09, 1.5, dark, Vector3(0, 0, side * deg_to_rad(16)))
@@ -1174,6 +1260,21 @@ func _animate_ambient(delta: float) -> void:
 					node3.look_at_from_position(pos, target, Vector3.UP)
 				break
 			dist -= seg_len
+	for bird in birds:
+		var bnode: Node3D = bird[0]
+		var bang: float = bird[3] + elapsed * bird[4]
+		var bcenter: Vector3 = bird[1]
+		bnode.position = bcenter + Vector3(cos(bang) * bird[2], sin(elapsed * 0.9 + bird[3] * 3.0) * 4.0, sin(bang) * bird[2])
+		var bahead := bcenter + Vector3(cos(bang + 0.06 * signf(bird[4])) * bird[2], 0, sin(bang + 0.06 * signf(bird[4])) * bird[2])
+		bahead.y = bnode.position.y
+		bnode.look_at(bahead, Vector3.UP)
+		var flap := sin(elapsed * 9.0 + bird[3] * 7.0) * 0.75
+		(bird[5] as Node3D).rotation.z = flap
+		(bird[6] as Node3D).rotation.z = -flap
+	for fi in foam_rings.size():
+		var ring2: MeshInstance3D = foam_rings[fi]
+		var fpulse := 1.0 + sin(elapsed * 0.7 + fi * 1.3) * 0.012
+		ring2.scale = Vector3(fpulse, 1.0, fpulse)
 	if flash_light and flash_light.light_energy > 0.01:
 		flash_light.light_energy = lerpf(flash_light.light_energy, 0.0, 1.0 - exp(-3.2 * delta))
 	if ring_index < rings.size():
@@ -1899,3 +2000,39 @@ func _ground_roll(delta: float) -> void:
 		pitch_angle = 0.20
 		plane.global_position.y += 1.5
 		_show_message("🛫 Decolando!")
+
+
+# ---------------------------------------------------------------- vida: pássaros e espuma do mar
+func _build_life() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2027
+	# Bandos de pássaros circulando as ilhas
+	var flocks := [
+		[Vector3(700, 150, 600), 420.0], [Vector3(-380, 130, 980), 380.0],
+		[Vector3(-1750, 170, -1200), 460.0], [Vector3(1750, 140, 1500), 400.0],
+	]
+	var bird_mat := _mat(Color(0.16, 0.18, 0.24), 0.8)
+	var belly_mat := _mat(Color(0.94, 0.94, 0.96), 0.8)
+	for flock in flocks:
+		for i in range(9):
+			var bird := Node3D.new()
+			var body := CapsuleMesh.new()
+			body.radius = 0.32
+			body.height = 1.7
+			body.material = belly_mat
+			var body_mi := MeshInstance3D.new()
+			body_mi.mesh = body
+			body_mi.rotation_degrees = Vector3(90, 0, 0)
+			bird.add_child(body_mi)
+			_sphere(bird, Vector3(0, 0.18, -0.85), 0.30, bird_mat)
+			var wings: Array = []
+			for side in [-1.0, 1.0]:
+				var wing := Node3D.new()
+				wing.position = Vector3(side * 0.25, 0.22, 0)
+				_box(wing, Vector3(side * 1.35, 0, 0.1), Vector3(2.7, 0.07, 0.85), bird_mat)
+				bird.add_child(wing)
+				wings.append(wing)
+			add_child(bird)
+			birds.append([bird, flock[0] + Vector3(rng.randf_range(-60, 60), rng.randf_range(-18, 26), rng.randf_range(-60, 60)),
+				flock[1] + rng.randf_range(-70.0, 70.0), rng.randf() * TAU,
+				(0.10 if rng.randf() < 0.5 else -0.10) * rng.randf_range(0.8, 1.25), wings[0], wings[1]])

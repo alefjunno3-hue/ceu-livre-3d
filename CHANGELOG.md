@@ -1,5 +1,14 @@
 # Novidades do Céu Livre 3D
 
+## [0.4.0] - 2026-12-30
+
+- Visual mais realista: luz de fim de tarde, sombras mais longas e neblina de distância.
+- Mar com ondas animadas, reflexo do céu e brilho do sol na água.
+- Terreno com manchas de vegetação, rocha nas encostas e detalhe fino do solo.
+- Prédios com fachadas detalhadas: janelas variadas, algumas acesas, faixas entre andares.
+- Avião com disco da hélice girando, janelas, antena e luz piscante.
+- Bandos de pássaros voando ao redor das ilhas e mais nuvens.
+
 ## [0.3.0] - 2026-12-30
 
 - 🛬 Botão POUSAR AUTOMÁTICO perto do aeroporto: o avião alinha, desce e pousa sozinho na pista.

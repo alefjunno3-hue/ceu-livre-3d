@@ -1,5 +1,10 @@
 # Novidades do Céu Livre 3D
 
+## [0.2.1] - 2026-12-30
+
+- Correção da tela de atualização: botão ATUALIZAR AGORA sempre visível (notas com rolagem).
+- Inclui tudo da 0.2.0: explosão ao cair, pessoas na cidade e mais carros.
+
 ## [0.2.0] - 2026-12-30
 
 - 💥 Explosão ao cair: bola de fogo, fumaça, clarão, tremida de câmera e som de explosão.

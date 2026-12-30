@@ -8,7 +8,7 @@ const TERRAIN_RES := 192
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.2.0"
+const APP_VERSION := "0.2.1"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -1297,10 +1297,12 @@ func _show_update_overlay() -> void:
 	update_overlay.add_theme_stylebox_override("panel", _panel_style(Color(0.02, 0.07, 0.16, 0.94), 0))
 	layer.add_child(update_overlay)
 	var box := VBoxContainer.new()
-	box.set_anchors_preset(Control.PRESET_CENTER)
-	box.position = Vector2(-420, -300)
-	box.size = Vector2(840, 600)
-	box.add_theme_constant_override("separation", 22)
+	box.set_anchors_preset(Control.PRESET_FULL_RECT)
+	box.offset_left = 90
+	box.offset_right = -90
+	box.offset_top = 24
+	box.offset_bottom = -24
+	box.add_theme_constant_override("separation", 16)
 	update_overlay.add_child(box)
 	var title := Label.new()
 	title.text = "ATUALIZAÇÃO OBRIGATÓRIA"
@@ -1315,12 +1317,17 @@ func _show_update_overlay() -> void:
 	info.add_theme_color_override("font_color", Color.WHITE)
 	box.add_child(info)
 	if update_notes.strip_edges() != "":
+		var scroll := ScrollContainer.new()
+		scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
 		var notes := Label.new()
-		notes.text = update_notes
+		notes.text = update_notes.left(900)
 		notes.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		notes.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		notes.add_theme_font_size_override("font_size", 24)
 		notes.add_theme_color_override("font_color", Color(0.82, 0.90, 0.98))
-		box.add_child(notes)
+		scroll.add_child(notes)
+		box.add_child(scroll)
 	update_status = Label.new()
 	update_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	update_status.add_theme_font_size_override("font_size", 26)

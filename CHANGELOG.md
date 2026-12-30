@@ -1,5 +1,13 @@
 # Novidades do Céu Livre 3D
 
+## [0.5.0] - 2026-12-30
+
+- 🏙️ O mapa agora é o Recife-PE em escala de jogo: costa de Boa Viagem e Pina com fileiras de torres, calçadão com coqueiros e guarda-sóis.
+- Marco Zero com rosa dos ventos e Torre de Cristal, Recife Antigo colorido, Centro, Casa Forte e Olinda no morro com a Sé.
+- Rios Capibaribe e Beberibe cortando a cidade, com pontes.
+- Rotas reais: Av. Boa Viagem, Av. Agamenon Magalhães, Av. Mascarenhas de Morais, Av. Recife e Av. Norte, com carros circulando.
+- Aeroporto do Recife (Guararapes) a sudoeste, Shopping Recife e Ilha do Retiro.
+
 ## [0.4.0] - 2026-12-30
 
 - Visual mais realista: luz de fim de tarde, sombras mais longas e neblina de distância.

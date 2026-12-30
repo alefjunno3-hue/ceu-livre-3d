@@ -8,7 +8,7 @@ const TERRAIN_RES := 192
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.4.0"
+const APP_VERSION := "0.5.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -142,10 +142,58 @@ func terrain_height(x: float, z: float) -> float:
 	var mask: float = clamp((h + 10.0) / 80.0, 0.0, 1.0)
 	h += noise.get_noise_2d(x, z) * 46.0 * mask
 	h += noise.get_noise_2d(x * 3.1 + 500.0, z * 3.1) * 7.0 * mask
-	# Platô da cidade costeira
-	h = _flatten(h, x, z, 700.0, 600.0, 570.0, 10.0)
-	# Platô do aeroporto (pista ao sul da ilha principal)
+	# Recife (escala ~1:2,5): costa leste, planície urbana, morros a oeste,
+	# rios Capibaribe e Beberibe cortando a cidade.
+	var recife := _recife_height(x, z)
+	var blend: float = clampf(1.0 - (Vector2(x, z - 150.0).length() - 1750.0) / 650.0, 0.0, 1.0)
+	blend = blend * blend * (3.0 - 2.0 * blend)
+	h = lerpf(h, recife, blend)
+	# Platô do aeroporto do Recife (Guararapes, pista 18/36)
 	h = _flatten(h, x, z, -380.0, 980.0, 780.0, 8.0)
+	return h
+
+
+func _coast_x(z: float) -> float:
+	# Linha da costa do Recife de norte (Olinda) ao sul (Piedade)
+	var pts := [[-2400.0, 350.0], [-1600.0, 620.0], [-950.0, 780.0], [-520.0, 1010.0],
+		[-150.0, 905.0], [250.0, 935.0], [900.0, 965.0], [1550.0, 905.0], [2200.0, 480.0]]
+	for i in range(pts.size() - 1):
+		if z <= pts[i + 1][0]:
+			var t: float = clampf((z - pts[i][0]) / (pts[i + 1][0] - pts[i][0]), 0.0, 1.0)
+			return lerpf(pts[i][1], pts[i + 1][1], t * t * (3.0 - 2.0 * t))
+	return 480.0
+
+
+func _dist_to_segment(px: float, pz: float, ax: float, az: float, bx: float, bz: float) -> float:
+	var abx := bx - ax
+	var abz := bz - az
+	var t: float = clampf(((px - ax) * abx + (pz - az) * abz) / maxf(abx * abx + abz * abz, 0.01), 0.0, 1.0)
+	return Vector2(px - (ax + abx * t), pz - (az + abz * t)).length()
+
+
+func _recife_height(x: float, z: float) -> float:
+	var land_d := _coast_x(z) - x
+	var t: float = clampf((land_d + 240.0) / 420.0, 0.0, 1.0)
+	t = t * t * (3.0 - 2.0 * t)
+	var h := lerpf(-20.0, 11.0, t)
+	# Morros a oeste e ao norte (Dois Irmãos, Morro da Conceição, Olinda)
+	var west: float = clampf((-x - 150.0) / 1300.0, 0.0, 1.0)
+	h += west * west * (52.0 + noise.get_noise_2d(x * 1.4, z * 1.4) * 42.0) * t
+	var olinda_d := Vector2(x - 480.0, z + 1180.0).length()
+	h += 58.0 * exp(-olinda_d * olinda_d / (420.0 * 420.0)) * t
+	h += noise.get_noise_2d(x * 3.0 + 700.0, z * 3.0) * 2.6 * t
+	# Rios Capibaribe e Beberibe
+	var rivers := [
+		[[-1750.0, -480.0], [-950.0, -400.0], [-280.0, -310.0], [320.0, -335.0], [780.0, -385.0], [1180.0, -430.0]],
+		[[-1250.0, -980.0], [-520.0, -820.0], [180.0, -660.0], [820.0, -540.0], [1120.0, -470.0]],
+		[[320.0, -335.0], [420.0, 120.0], [560.0, 520.0], [760.0, 760.0]],
+	]
+	for river in rivers:
+		for i in range(river.size() - 1):
+			var d := _dist_to_segment(x, z, river[i][0], river[i][1], river[i + 1][0], river[i + 1][1])
+			var rt: float = clampf((d - 34.0) / 62.0, 0.0, 1.0)
+			rt = rt * rt * (3.0 - 2.0 * rt)
+			h = lerpf(-5.0, h, rt)
 	return h
 
 
@@ -412,7 +460,7 @@ func _build_vegetation() -> void:
 		var h := terrain_height(x, z)
 		if h < 6.0 or h > 88.0:
 			continue
-		if Vector2(x - 700.0, z - 600.0).length() < 440.0:
+		if x > -650.0 and x < 1020.0 and z > -1600.0 and z < 1650.0:
 			continue # cidade
 		if Vector2(x + 380.0, z - 980.0).length() < 480.0:
 			continue # aeroporto
@@ -508,11 +556,28 @@ func _facade_texture(base: Color, window: Color, seed_value: int) -> StandardMat
 	return mat
 
 
+func _road_ribbon(parent: Node3D, points: Array, width: float, mat: Material) -> void:
+	for seg in range(points.size() - 1):
+		var a: Vector3 = points[seg]
+		var b: Vector3 = points[seg + 1]
+		var steps := maxi(1, int(a.distance_to(b) / 42.0))
+		for i in range(steps):
+			var pos := a.lerp(b, (float(i) + 0.5) / float(steps))
+			pos.y = maxf(terrain_height(pos.x, pos.z), 9.0) + 0.55
+			var piece := _box(parent, pos, Vector3(width, 0.55, a.distance_to(b) / float(steps) + 3.0), mat)
+			var target := a.lerp(b, float(i + 1) / float(steps))
+			target.y = pos.y
+			if pos.distance_to(target) > 0.1:
+				piece.look_at_from_position(pos, target, Vector3.UP)
+
+
 func _build_city() -> void:
+	# Recife-PE em escala de jogo (~1:2,5): Boa Viagem, Marco Zero,
+	# Centro, Casa Forte, Olinda e as avenidas reais ligando tudo.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 4242
 	var city := Node3D.new()
-	city.name = "Cidade"
+	city.name = "Recife"
 	add_child(city)
 	var palettes := [
 		_facade_texture(Color(0.92, 0.90, 0.86), Color(0.16, 0.30, 0.45), 11),
@@ -522,33 +587,138 @@ func _build_city() -> void:
 	]
 	var roof_mat := _mat(Color(0.25, 0.27, 0.30))
 	var road_mat := _mat(Color(0.16, 0.16, 0.18), 0.95)
-	# Malha de ruas
-	for i in range(-5, 6):
-		_box(city, Vector3(700.0 + i * 74.0, 10.25, 600.0), Vector3(14, 0.5, 800), road_mat)
-		_box(city, Vector3(700.0, 10.25, 600.0 + i * 74.0), Vector3(800, 0.5, 14), road_mat)
-	for gx in range(-5, 6):
-		for gz in range(-5, 6):
-			if rng.randf() < 0.18:
-				continue # praça / lote vazio
-			var x := 700.0 + (gx + 0.5) * 74.0 + rng.randf_range(-6.0, 6.0)
-			var z := 600.0 + (gz + 0.5) * 74.0 + rng.randf_range(-6.0, 6.0)
-			var dist_center := Vector2(gx, gz).length()
-			var height := rng.randf_range(18.0, 52.0) + maxf(0.0, 95.0 - dist_center * 20.0) * rng.randf()
-			var w := rng.randf_range(24.0, 40.0)
-			var d := rng.randf_range(24.0, 40.0)
-			_box(city, Vector3(x, 10.0 + height * 0.5, z), Vector3(w, height, d),
+	# Avenidas reais (rotas)
+	var routes := [
+		[Vector3(938, 0, 1520), Vector3(948, 0, 900), Vector3(938, 0, 300), Vector3(885, 0, 40)], # Av. Boa Viagem
+		[Vector3(770, 0, -190), Vector3(440, 0, 170), Vector3(70, 0, 550), Vector3(-210, 0, 890)], # Av. Agamenon Magalhães
+		[Vector3(-210, 0, 890), Vector3(-320, 0, 1040)], # Av. Mascarenhas de Morais (aeroporto)
+		[Vector3(70, 0, 550), Vector3(190, 0, 940), Vector3(340, 0, 1360)], # Av. Recife
+		[Vector3(520, 0, -360), Vector3(575, 0, -810), Vector3(635, 0, -1260)], # Av. Norte / Olinda
+		[Vector3(885, 0, 40), Vector3(770, 0, -190)], # Ponte do Pina
+	]
+	for route in routes:
+		_road_ribbon(city, route, 17.0, road_mat)
+	# Pontes sobre o Capibaribe
+	for bridge in [[760.0, -385.0], [340.0, -335.0], [-260.0, -312.0]]:
+		_box(city, Vector3(bridge[0], 13.5, bridge[1]), Vector3(20, 1.6, 150), _mat(Color(0.55, 0.57, 0.60), 0.7))
+		for side in [-1.0, 1.0]:
+			_box(city, Vector3(bridge[0] + side * 9.5, 15.2, bridge[1]), Vector3(1.0, 2.0, 150), _mat(Color(0.85, 0.85, 0.88), 0.6))
+	# Boa Viagem e Pina: fileiras de torres de frente para o mar
+	for row_x in [862.0, 782.0, 698.0]:
+		var z := 300.0
+		while z < 1500.0:
+			z += rng.randf_range(52.0, 78.0)
+			if rng.randf() < 0.14:
+				continue
+			var height := rng.randf_range(48.0, 96.0) if row_x > 800.0 else rng.randf_range(30.0, 68.0)
+			var w := rng.randf_range(30.0, 42.0)
+			_box(city, Vector3(row_x + rng.randf_range(-7, 7), 10.0 + height * 0.5, z),
+				Vector3(w, height, w), palettes[rng.randi() % palettes.size()])
+			_box(city, Vector3(row_x, 10.0 + height + 1.0, z), Vector3(w + 2.0, 2.0, w + 2.0), roof_mat)
+	# Calçadão de Boa Viagem + coqueiros + guarda-sóis
+	_box(city, Vector3(968, 10.4, 900), Vector3(15, 0.5, 1260), _mat(Color(0.82, 0.78, 0.72), 0.9))
+	var trunk_mat := _mat(Color(0.45, 0.34, 0.20), 0.9)
+	var frond_mat := _mat(Color(0.10, 0.45, 0.18), 0.85)
+	for i in range(26):
+		var pz := 300.0 + i * 48.0
+		var palm := Node3D.new()
+		palm.position = Vector3(962, 10.4, pz)
+		_cylinder(palm, Vector3(0.8, 5.5, 0), 0.22, 0.34, 11.0, trunk_mat, Vector3(0, 0, deg_to_rad(-9)), 8)
+		for f in range(7):
+			var ang := f * TAU / 7.0
+			_box(palm, Vector3(1.7 + cos(ang) * 2.6, 11.6, sin(ang) * 2.6), Vector3(5.6, 0.14, 1.0),
+				frond_mat, Vector3(0, -ang, deg_to_rad(-24)))
+		city.add_child(palm)
+		if i % 2 == 0:
+			var umb_colors := [Color(0.92, 0.30, 0.25), Color(0.15, 0.50, 0.90), Color(0.95, 0.75, 0.15), Color(0.20, 0.75, 0.45)]
+			_cylinder(city, Vector3(1002 + (i % 3) * 16.0, 11.6, pz + 20.0), 0.1, 3.4, 1.6,
+				_mat(umb_colors[i % 4], 0.7), Vector3.ZERO, 10)
+	# Centro, Santo Antônio e São José
+	for gx in range(8):
+		for gz in range(9):
+			if rng.randf() < 0.20:
+				continue
+			var x := 240.0 + gx * 66.0 + rng.randf_range(-7, 7)
+			var z := -640.0 + gz * 72.0 + rng.randf_range(-7, 7)
+			if absf(z + 340.0) < 62.0:
+				continue # rio
+			var height := rng.randf_range(16.0, 54.0)
+			var w := rng.randf_range(26.0, 40.0)
+			_box(city, Vector3(x, 10.0 + height * 0.5, z), Vector3(w, height, w),
 				palettes[rng.randi() % palettes.size()])
-			_box(city, Vector3(x, 10.0 + height + 1.0, z), Vector3(w + 2.0, 2.0, d + 2.0), roof_mat)
-	# Píer e marina
-	_box(city, Vector3(700.0, 3.0, 1080.0), Vector3(26, 3, 210), _mat(Color(0.55, 0.48, 0.40)))
+			_box(city, Vector3(x, 10.0 + height + 1.0, z), Vector3(w + 2.0, 2.0, w + 2.0), roof_mat)
+	# Casa Forte, Derby e Graças (mais baixos, a oeste do rio)
+	for gx in range(7):
+		for gz in range(8):
+			if rng.randf() < 0.30:
+				continue
+			var x := -460.0 + gx * 92.0 + rng.randf_range(-10, 10)
+			var z := -620.0 + gz * 96.0 + rng.randf_range(-10, 10)
+			if absf(z + 330.0) < 66.0:
+				continue
+			var height := rng.randf_range(13.0, 38.0)
+			var w := rng.randf_range(28.0, 44.0)
+			_box(city, Vector3(x, 11.0 + height * 0.5, z), Vector3(w, height, w),
+				palettes[rng.randi() % palettes.size()])
+			_box(city, Vector3(x, 11.0 + height + 1.0, z), Vector3(w + 2.0, 2.0, w + 2.0), roof_mat)
+	# Recife Antigo e Marco Zero
+	var old_colors := [Color(0.95, 0.62, 0.30), Color(0.90, 0.40, 0.38), Color(0.96, 0.82, 0.45),
+		Color(0.45, 0.70, 0.85), Color(0.92, 0.90, 0.84), Color(0.55, 0.80, 0.60)]
+	for gx in range(3):
+		for gz in range(7):
+			var x := 845.0 + gx * 58.0
+			var z := -560.0 + gz * 58.0
+			if gz == 3 and gx == 1:
+				continue # praça do Marco Zero
+			var height := rng.randf_range(12.0, 21.0)
+			_box(city, Vector3(x, 10.0 + height * 0.5, z), Vector3(44, height, 44),
+				_mat(old_colors[rng.randi() % old_colors.size()], 0.75))
+			_box(city, Vector3(x, 10.0 + height + 0.8, z), Vector3(46, 1.6, 46), _mat(Color(0.62, 0.32, 0.20), 0.85))
+	# Praça do Marco Zero: rosa dos ventos + Torre de Cristal
+	_cylinder(city, Vector3(903, 10.7, -386), 34.0, 34.0, 0.7, _mat(Color(0.88, 0.84, 0.76), 0.85), Vector3.ZERO, 36)
+	_cylinder(city, Vector3(903, 11.15, -386), 20.0, 20.0, 0.35, _mat(Color(0.85, 0.30, 0.25), 0.8), Vector3.ZERO, 24)
+	_cylinder(city, Vector3(903, 11.4, -386), 9.0, 9.0, 0.35, _mat(Color(0.15, 0.35, 0.65), 0.8), Vector3.ZERO, 18)
+	_cylinder(city, Vector3(985, 42.0, -430), 2.2, 3.6, 64.0, _mat(Color(0.75, 0.85, 0.92), 0.18, 0.55), Vector3.ZERO, 14)
+	_sphere(city, Vector3(985, 76.0, -430), 4.2, _emissive(Color(0.85, 0.92, 1.0), Color(0.7, 0.85, 1.0), 1.3))
+	# Olinda: casinhas coloridas no morro + Sé
+	for i in range(90):
+		var x := rng.randf_range(330.0, 720.0)
+		var z := rng.randf_range(-1480.0, -960.0)
+		var gy := terrain_height(x, z)
+		if gy < 14.0:
+			continue
+		var height := rng.randf_range(7.0, 13.0)
+		_box(city, Vector3(x, gy + height * 0.5, z), Vector3(17, height, 17),
+			_mat(old_colors[rng.randi() % old_colors.size()], 0.8))
+		_box(city, Vector3(x, gy + height + 0.7, z), Vector3(19, 1.4, 19), _mat(Color(0.62, 0.32, 0.20), 0.85))
+	var se_y := terrain_height(560.0, -1180.0)
+	_box(city, Vector3(560, se_y + 11.0, -1180), Vector3(34, 22, 52), _mat(Color(0.96, 0.94, 0.90), 0.7))
+	_box(city, Vector3(560, se_y + 30.0, -1202), Vector3(13, 38, 13), _mat(Color(0.96, 0.94, 0.90), 0.7))
+	_cylinder(city, Vector3(560, se_y + 54.0, -1202), 0.4, 9.0, 12.0, _mat(Color(0.62, 0.32, 0.20), 0.8), Vector3.ZERO, 4)
+	# Shopping Recife e Ilha do Retiro
+	_box(city, Vector3(430, 22.0, 1280), Vector3(190, 24, 150), _mat(Color(0.88, 0.86, 0.82), 0.6))
+	_box(city, Vector3(430, 35.5, 1280), Vector3(196, 3.0, 156), _mat(Color(0.25, 0.45, 0.70), 0.5))
+	_box(city, Vector3(430, 10.6, 1435), Vector3(210, 0.5, 120), _mat(Color(0.30, 0.30, 0.33), 0.95))
+	var stadium := TorusMesh.new()
+	stadium.inner_radius = 46.0
+	stadium.outer_radius = 74.0
+	stadium.rings = 36
+	stadium.ring_segments = 8
+	stadium.material = _mat(Color(0.82, 0.30, 0.28), 0.7)
+	var stadium_mi := MeshInstance3D.new()
+	stadium_mi.mesh = stadium
+	stadium_mi.position = Vector3(-170, 17.0, 260)
+	stadium_mi.scale = Vector3(1, 0.42, 1.25)
+	city.add_child(stadium_mi)
+	_cylinder(city, Vector3(-170, 10.8, 260), 52.0, 52.0, 1.0, _mat(Color(0.16, 0.52, 0.20), 0.9), Vector3.ZERO, 28)
+	# Barcos no porto e no rio
 	for i in range(7):
 		var boat := Node3D.new()
-		var bx := 635.0 + i * 22.0
-		boat.position = Vector3(bx, 0.6, 1150.0 + (i % 3) * 26.0)
+		boat.position = Vector3(1010.0 + (i % 3) * 42.0, 0.6, -700.0 + i * 85.0)
 		boat.rotation.y = rng.randf_range(-0.4, 0.4)
-		_box(boat, Vector3.ZERO, Vector3(5, 2.2, 13), _mat(Color(0.95, 0.95, 0.97), 0.4))
-		_cylinder(boat, Vector3(0, 6, 0), 0.14, 0.14, 11.0, _mat(Color(0.4, 0.4, 0.42)))
-		var sail := _box(boat, Vector3(0.1, 6.4, 1.8), Vector3(0.15, 8.5, 4.6),
+		_box(boat, Vector3.ZERO, Vector3(7, 3.0, 20), _mat(Color(0.95, 0.95, 0.97), 0.4))
+		_cylinder(boat, Vector3(0, 8, 0), 0.18, 0.18, 14.0, _mat(Color(0.4, 0.4, 0.42)))
+		var sail := _box(boat, Vector3(0.1, 8.2, 2.2), Vector3(0.15, 11.0, 6.0),
 			_mat(Color(1, 1, 1), 0.6), Vector3(0, 0, 0.12))
 		sail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(boat)
@@ -1191,16 +1361,16 @@ func _animate_ambient(delta: float) -> void:
 		var node: Node3D = car[0]
 		if car[1] == 0:
 			node.position.x += car[3] * delta
-			if node.position.x > 1080.0:
-				node.position.x = 320.0
-			if node.position.x < 320.0:
-				node.position.x = 1080.0
+			if node.position.x > 780.0:
+				node.position.x = 240.0
+			if node.position.x < 240.0:
+				node.position.x = 780.0
 		else:
 			node.position.z += car[3] * delta
-			if node.position.z > 980.0:
-				node.position.z = 220.0
-			if node.position.z < 220.0:
-				node.position.z = 980.0
+			if node.position.z > 1500.0:
+				node.position.z = 300.0
+			if node.position.z < 300.0:
+				node.position.z = 1500.0
 	for ai in ai_planes:
 		var node2: Node3D = ai[0]
 		var angle: float = ai[4] + elapsed * ai[5]
@@ -1222,16 +1392,16 @@ func _animate_ambient(delta: float) -> void:
 		var pdir: float = person[2]
 		if person[1] == 0:
 			pnode.position.x += pdir * delta
-			if pnode.position.x > 1075.0:
-				pnode.position.x = 325.0
-			if pnode.position.x < 325.0:
-				pnode.position.x = 1075.0
+			if pnode.position.x > 980.0:
+				pnode.position.x = 825.0
+			if pnode.position.x < 825.0:
+				pnode.position.x = 980.0
 		else:
 			pnode.position.z += pdir * delta
-			if pnode.position.z > 975.0:
-				pnode.position.z = 225.0
-			if pnode.position.z < 225.0:
-				pnode.position.z = 975.0
+			if pnode.position.z > 1500.0:
+				pnode.position.z = 300.0
+			if pnode.position.z < 300.0:
+				pnode.position.z = 1500.0
 		var swing := sin(elapsed * 7.0 + person[3]) * 0.55
 		(person[4] as Node3D).rotation.x = swing
 		(person[5] as Node3D).rotation.x = -swing
@@ -1354,13 +1524,13 @@ func _update_hud() -> void:
 func _setup_screenshot_pose() -> void:
 	var poses := {
 		1: [Vector3(-380, 92, 860), 0.0, 0.04, -0.14, Vector3(0, 5.5, 21), true],
-		2: [Vector3(180, 210, 1150), -0.75, 0.02, 0.30, Vector3(7, 11, 42), false],
+		2: [Vector3(1420, 175, 980), 1.35, 0.0, 0.22, Vector3(6, 10, 44), false],
 		3: [Vector3(-980, 280, -320), 0.69, 0.03, -0.26, Vector3(-9, 12, 46), false],
 		4: [Vector3(1250, 240, -650), -1.04, 0.02, 0.25, Vector3(8, 10, 44), false],
 		5: [Vector3(-1050, 150, 1050), 2.16, 0.02, -0.30, Vector3(-8, 9, 40), false],
-		6: [Vector3(0, 650, 1950), 0.0, -0.10, 0.0, Vector3(0, 70, 190), true],
-		7: [Vector3(700, 185, 1080), 0.0, 0.0, 0.0, Vector3(0, 1.7, -0.5), true],
-		8: [Vector3(700, 24, 1010), 0.0, -0.08, 0.0, Vector3(6, 7, 38), true],
+		6: [Vector3(500, 780, 2350), 0.0, -0.12, 0.0, Vector3(0, 80, 210), true],
+		7: [Vector3(1200, 150, -386), 1.57, 0.0, 0.0, Vector3(0, 1.7, -0.5), true],
+		8: [Vector3(938, 34, 1280), 0.0, -0.06, 0.0, Vector3(6, 8, 40), true],
 		9: [Vector3(-380, 40, 1150), 0.0, 0.0, 0.0, Vector3(0, 6, 30), true],
 		10: [Vector3(-380, 70, 1500), 0.0, -0.05, 0.0, Vector3(0, 6, 26), true],
 	}
@@ -1578,8 +1748,10 @@ func _make_engine_sound() -> AudioStreamWAV:
 
 # ---------------------------------------------------------------- mundo vivo
 const PLACES := [
-	["Cidade Costeira", 700.0, 600.0],
-	["Aeroporto", -380.0, 980.0],
+	["Boa Viagem", 920.0, 900.0],
+	["Marco Zero", 903.0, -386.0],
+	["Olinda", 560.0, -1180.0],
+	["Aeroporto do Recife", -380.0, 980.0],
 	["Farol", -1750.0, -1200.0],
 	["Turbinas Eólicas", 1850.0, -1000.0],
 	["Ilha das Palmeiras", -1500.0, 1350.0],
@@ -1646,7 +1818,7 @@ func _build_traffic() -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 2026
 	# Estrada ligando o aeroporto à cidade
-	var road_points := [Vector3(-300, 0, 980), Vector3(0, 0, 1060), Vector3(330, 0, 880), Vector3(560, 0, 700)]
+	var road_points := [Vector3(770, 0, -190), Vector3(440, 0, 170), Vector3(70, 0, 550), Vector3(-210, 0, 890), Vector3(-320, 0, 1040)]
 	var road_mat := _mat(Color(0.15, 0.15, 0.17), 0.95)
 	for seg in range(road_points.size() - 1):
 		var a: Vector3 = road_points[seg]
@@ -1665,14 +1837,13 @@ func _build_traffic() -> void:
 		Color(0.92, 0.92, 0.94), Color(0.2, 0.75, 0.45), Color(0.95, 0.5, 0.1)]
 	for i in range(42):
 		var car := Node3D.new()
-		var horizontal := i % 2 == 0
-		var lane: float = float(rng.randi_range(-4, 4)) * 74.0
+		var horizontal := i % 3 == 0
 		var dir := 1.0 if rng.randf() < 0.5 else -1.0
 		if horizontal:
-			car.position = Vector3(rng.randf_range(340.0, 1060.0), 11.2, 600.0 + lane + dir * 3.4)
+			car.position = Vector3(rng.randf_range(260.0, 760.0), 11.2, -180.0 + float(rng.randi_range(0, 3)) * 74.0 + dir * 3.4)
 			car.rotation.y = deg_to_rad(90.0) * dir
 		else:
-			car.position = Vector3(700.0 + lane + dir * 3.4, 11.2, rng.randf_range(240.0, 960.0))
+			car.position = Vector3(938.0 + dir * 4.2, 11.2, rng.randf_range(320.0, 1480.0))
 			car.rotation.y = 0.0 if dir < 0.0 else deg_to_rad(180.0)
 		_box(car, Vector3(0, 0.75, 0), Vector3(2.0, 0.85, 4.4), _mat(car_colors[i % car_colors.size()], 0.35, 0.3))
 		_box(car, Vector3(0, 1.45, -0.2), Vector3(1.8, 0.7, 2.2), _mat(Color(0.10, 0.22, 0.38), 0.15, 0.5))
@@ -1684,7 +1855,7 @@ func _build_traffic() -> void:
 		_box(car, Vector3(-0.62, 0.78, 2.22), Vector3(0.42, 0.28, 0.08), _emissive(Color(0.9, 0.1, 0.1), Color(0.9, 0.08, 0.08), 1.4))
 		_box(car, Vector3(0.62, 0.78, 2.22), Vector3(0.42, 0.28, 0.08), _emissive(Color(0.9, 0.1, 0.1), Color(0.9, 0.08, 0.08), 1.4))
 		add_child(car)
-		cars.append([car, 0 if horizontal else 1, lane, dir * rng.randf_range(11.0, 19.0)])
+		cars.append([car, 0 if horizontal else 1, 0.0, dir * rng.randf_range(11.0, 19.0)])
 	# Outros aviões voando pelo arquipélago
 	var routes := [
 		[Vector3(700, 260, 600), 620.0, 0.055, Color(0.15, 0.45, 0.9)],
@@ -1727,15 +1898,14 @@ func _build_people() -> void:
 	var skin_colors := [Color(0.98, 0.80, 0.62), Color(0.85, 0.62, 0.45), Color(0.62, 0.42, 0.30), Color(0.45, 0.30, 0.20)]
 	for i in range(96):
 		var person := Node3D.new()
-		var horizontal := i % 2 == 0
-		var lane: float = float(rng.randi_range(-4, 4)) * 74.0
+		var horizontal := i % 4 == 0
 		var dir := 1.0 if rng.randf() < 0.5 else -1.0
 		var base_y := 10.55
 		if horizontal:
-			person.position = Vector3(rng.randf_range(340.0, 1060.0), base_y, 600.0 + lane + (9.0 if dir > 0.0 else -9.0))
+			person.position = Vector3(rng.randf_range(830.0, 975.0), base_y, -386.0 + rng.randf_range(-26.0, 26.0))
 			person.rotation.y = deg_to_rad(90.0) * dir
 		else:
-			person.position = Vector3(700.0 + lane + (9.0 if dir > 0.0 else -9.0), base_y, rng.randf_range(240.0, 960.0))
+			person.position = Vector3(962.0 + rng.randf_range(-5.0, 5.0), base_y, rng.randf_range(320.0, 1480.0))
 			person.rotation.y = deg_to_rad(180.0) if dir > 0.0 else 0.0
 		var shirt := _mat(shirt_colors[i % shirt_colors.size()], 0.8)
 		var pants := _mat(Color(0.16, 0.20, 0.38) if i % 3 else Color(0.25, 0.25, 0.28), 0.85)
@@ -1769,7 +1939,7 @@ func _build_people() -> void:
 		people.append([person, 0 if horizontal else 1, dir * rng.randf_range(2.2, 3.6),
 			rng.randf() * TAU, limbs[0], limbs[1], limbs[2], limbs[3], base_y])
 	# Carros na estrada aeroporto <-> cidade
-	var road_points := [Vector3(-300, 0, 980), Vector3(0, 0, 1060), Vector3(330, 0, 880), Vector3(560, 0, 700)]
+	var road_points := [Vector3(770, 0, -190), Vector3(440, 0, 170), Vector3(70, 0, 550), Vector3(-210, 0, 890), Vector3(-320, 0, 1040)]
 	var car_colors := [Color(0.9, 0.25, 0.2), Color(0.15, 0.4, 0.9), Color(0.95, 0.8, 0.15),
 		Color(0.92, 0.92, 0.94), Color(0.2, 0.75, 0.45), Color(0.95, 0.5, 0.1)]
 	for i in range(10):
@@ -2008,7 +2178,7 @@ func _build_life() -> void:
 	rng.seed = 2027
 	# Bandos de pássaros circulando as ilhas
 	var flocks := [
-		[Vector3(700, 150, 600), 420.0], [Vector3(-380, 130, 980), 380.0],
+		[Vector3(920, 150, 900), 420.0], [Vector3(-380, 130, 980), 380.0],
 		[Vector3(-1750, 170, -1200), 460.0], [Vector3(1750, 140, 1500), 400.0],
 	]
 	var bird_mat := _mat(Color(0.16, 0.18, 0.24), 0.8)

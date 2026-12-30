@@ -8,7 +8,7 @@ const TERRAIN_RES := 192
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.2.1"
+const APP_VERSION := "0.3.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -32,6 +32,14 @@ var road_cars: Array = []
 var exploded := false
 var shake := 0.0
 var flash_light: OmniLight3D
+var autopilot := false
+var autopilot_phase := 0
+var on_ground := false
+var prev_y := 0.0
+var vertical_speed := 0.0
+var land_button: Button
+var joy_origin := Vector2.ZERO
+var joy_active := false
 var ai_planes: Array = []
 var balloons: Array = []
 var discovered := {}
@@ -744,6 +752,8 @@ func _reset_plane() -> void:
 	throttle = 0.55
 	crashed = false
 	exploded = false
+	autopilot = false
+	on_ground = false
 	plane.visible = true
 	_show_message("Voo livre: explore o arquipélago!")
 	_update_camera(1.0)
@@ -856,6 +866,17 @@ func _build_hud() -> void:
 			ring.visible = challenge_active
 		_update_ring_highlight()
 		_show_message("Desafio dos anéis: siga o anel dourado!" if challenge_active else "Voo livre: explore o arquipélago!"))
+	land_button = Button.new()
+	land_button.text = "🛬 POUSAR AUTOMÁTICO"
+	land_button.custom_minimum_size = Vector2(430, 84)
+	land_button.add_theme_font_size_override("font_size", 34)
+	land_button.add_theme_stylebox_override("normal", _panel_style(Color(0.10, 0.55, 0.28, 0.92), 22))
+	land_button.add_theme_stylebox_override("pressed", _panel_style(Color(0.06, 0.38, 0.19, 0.95), 22))
+	land_button.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
+	land_button.position = Vector2(-215, -118)
+	land_button.visible = false
+	land_button.pressed.connect(_toggle_autopilot)
+	root.add_child(land_button)
 
 
 func _make_button(parent: Control, text: String, pos: Vector2, right: bool, action: Callable) -> void:
@@ -900,30 +921,44 @@ func _input(event: InputEvent) -> void:
 		var touch := event as InputEventScreenTouch
 		var joy_center := Vector2(136, view.y - 136)
 		if touch.pressed:
-			if touch.position.distance_to(joy_center) < 160.0 and joy_touch_id == -1:
+			if touch.position.x < view.x * 0.45 and touch.position.y > view.y * 0.30 and joy_touch_id == -1:
 				joy_touch_id = touch.index
-				_update_joystick(touch.position, joy_center)
+				joy_origin = touch.position
+				joy_active = true
+				joy_base.position = joy_origin - Vector2(90, 90)
+				joy_base.set_anchors_preset(Control.PRESET_TOP_LEFT)
+				_update_joystick(touch.position, joy_origin)
+				if autopilot:
+					autopilot = false
+					_show_message("Piloto automático desligado — você assumiu!")
 			elif touch.position.x > view.x - 190.0 and touch.position.y > view.y - 380.0 and throttle_touch_id == -1:
 				throttle_touch_id = touch.index
 				_update_throttle_touch(touch.position, view)
 		else:
 			if touch.index == joy_touch_id:
 				joy_touch_id = -1
+				joy_active = false
 				joy_value = Vector2.ZERO
+				joy_base.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+				joy_base.position = Vector2(46, -226)
 			if touch.index == throttle_touch_id:
 				throttle_touch_id = -1
 	elif event is InputEventScreenDrag:
 		var drag := event as InputEventScreenDrag
 		if drag.index == joy_touch_id:
-			_update_joystick(drag.position, Vector2(136, view.y - 136))
+			_update_joystick(drag.position, joy_origin)
 		elif drag.index == throttle_touch_id:
 			_update_throttle_touch(drag.position, view)
 
 
 func _update_joystick(pos: Vector2, center: Vector2) -> void:
-	var offset := (pos - center) / 62.0
+	var offset := (pos - center) / 78.0
 	if offset.length() > 1.0:
 		offset = offset.normalized()
+	if offset.length() < 0.08:
+		offset = Vector2.ZERO
+	else:
+		offset = offset.normalized() * pow(offset.length(), 1.35)
 	joy_value = offset
 
 
@@ -958,6 +993,19 @@ func _process(delta: float) -> void:
 		if crash_timer <= 0.0:
 			_reset_plane()
 		_update_camera(delta)
+		_update_hud()
+		return
+	if autopilot:
+		_autopilot_step(delta)
+		propeller.rotation.z -= (10.0 + throttle * 65.0) * delta
+		_update_camera(delta)
+		_update_hud()
+		return
+	if on_ground:
+		_ground_roll(delta)
+		propeller.rotation.z -= (10.0 + throttle * 65.0) * delta
+		_update_camera(delta)
+		_update_hud()
 		return
 	# Entradas
 	var pitch_input := -joy_value.y
@@ -986,14 +1034,14 @@ func _process(delta: float) -> void:
 		_reset_plane()
 		return
 	# Modelo de voo arcade
-	pitch_angle = clampf(pitch_angle + pitch_input * 1.05 * delta, -1.05, 1.05)
+	pitch_angle = clampf(pitch_angle + pitch_input * 1.45 * delta, -1.05, 1.05)
 	if absf(pitch_input) < 0.05:
 		pitch_angle = lerpf(pitch_angle, 0.0, 1.0 - exp(-0.55 * delta))
 	if absf(roll_input) > 0.05:
-		roll_angle = clampf(roll_angle + roll_input * 2.1 * delta, -1.25, 1.25)
+		roll_angle = clampf(roll_angle + roll_input * 2.6 * delta, -1.25, 1.25)
 	else:
 		roll_angle = lerpf(roll_angle, 0.0, 1.0 - exp(-1.7 * delta))
-	yaw_angle -= sin(roll_angle) * 0.62 * delta * clampf(46.0 / maxf(speed, 18.0), 0.55, 1.5)
+	yaw_angle -= sin(roll_angle) * 0.85 * delta * clampf(46.0 / maxf(speed, 18.0), 0.55, 1.5)
 	var target_speed := 16.0 + throttle * 76.0
 	speed = lerpf(speed, target_speed, 1.0 - exp(-0.45 * delta))
 	speed = clampf(speed - sin(pitch_angle) * 20.0 * delta, 11.0, 108.0)
@@ -1014,13 +1062,26 @@ func _process(delta: float) -> void:
 	if plane.global_position.y > 900.0:
 		plane.global_position.y = 900.0
 		pitch_angle = minf(pitch_angle, 0.0)
-	# Colisão com terreno/mar
+	# Colisão com terreno/mar (pouso suave não explode!)
+	vertical_speed = (plane.global_position.y - prev_y) / maxf(delta, 0.001)
+	prev_y = plane.global_position.y
 	var ground := maxf(terrain_height(plane.global_position.x, plane.global_position.z), 0.0)
-	if plane.global_position.y < ground + 2.3:
-		crashed = true
-		crash_timer = 2.8
-		_explode()
-		_show_message("💥 Você caiu! Reiniciando o voo…")
+	var surface := ground
+	if _on_runway(plane.global_position):
+		surface = maxf(surface, 8.6)
+	if plane.global_position.y < surface + 2.3:
+		var gentle := vertical_speed > -7.5 and absf(pitch_angle) < 0.38 and absf(roll_angle) < 0.5 and speed < 64.0 and ground > 0.5
+		if gentle:
+			on_ground = true
+			plane.global_position.y = surface + 2.3
+			pitch_angle = 0.0
+			roll_angle = 0.0
+			_show_message("🛬 Pouso suave! Acelere o MOTOR para decolar de novo.")
+		else:
+			crashed = true
+			crash_timer = 2.8
+			_explode()
+			_show_message("💥 Você caiu! Reiniciando o voo…")
 	propeller.rotation.z -= (10.0 + throttle * 65.0) * delta
 	_check_ring()
 	_update_camera(delta)
@@ -1180,8 +1241,12 @@ func _update_hud() -> void:
 		minimap_marker.position = Vector2(mx - 9.0, my - 13.0)
 		minimap_marker.rotation = -yaw_angle
 	_update_place()
-	joy_knob.position = Vector2(52, 52) + joy_value * 50.0
+	joy_knob.position = Vector2(52, 52) + joy_value * 52.0
 	throttle_knob.position = Vector2(0, (1.0 - throttle) * 244.0)
+	if land_button:
+		var dist_airport := Vector2(plane.global_position.x + 380.0, plane.global_position.z - 980.0).length()
+		land_button.visible = autopilot or (not on_ground and not crashed and dist_airport < 1100.0 and plane.global_position.y < 320.0)
+		land_button.text = "✋ ASSUMIR CONTROLE" if autopilot else "🛬 POUSAR AUTOMÁTICO"
 
 
 # ---------------------------------------------------------------- prints
@@ -1196,6 +1261,7 @@ func _setup_screenshot_pose() -> void:
 		7: [Vector3(700, 185, 1080), 0.0, 0.0, 0.0, Vector3(0, 1.7, -0.5), true],
 		8: [Vector3(700, 24, 1010), 0.0, -0.08, 0.0, Vector3(6, 7, 38), true],
 		9: [Vector3(-380, 40, 1150), 0.0, 0.0, 0.0, Vector3(0, 6, 30), true],
+		10: [Vector3(-380, 70, 1500), 0.0, -0.05, 0.0, Vector3(0, 6, 26), true],
 	}
 	var pose: Array = poses.get(screenshot_shot, poses[1])
 	plane.global_position = pose[0]
@@ -1747,3 +1813,89 @@ func _make_boom_sound() -> AudioStreamWAV:
 	stream.mix_rate = rate
 	stream.data = data
 	return stream
+
+
+# ---------------------------------------------------------------- pouso e piloto automático
+func _on_runway(pos: Vector3) -> bool:
+	return absf(pos.x + 380.0) < 30.0 and pos.z > 600.0 and pos.z < 1360.0
+
+
+func _toggle_autopilot() -> void:
+	if autopilot:
+		autopilot = false
+		_show_message("Piloto automático desligado — você assumiu!")
+	elif not on_ground and not crashed:
+		autopilot = true
+		autopilot_phase = 0
+		_show_message("🛬 Piloto automático: alinhando com a pista…")
+
+
+func _steer_towards(target: Vector3, target_speed: float, delta: float) -> void:
+	var pos := plane.global_position
+	var to := target - pos
+	var desired_yaw := atan2(-to.x, -to.z)
+	var yaw_diff := wrapf(desired_yaw - yaw_angle, -PI, PI)
+	yaw_angle += clampf(yaw_diff, -0.55 * delta, 0.55 * delta)
+	roll_angle = lerpf(roll_angle, clampf(-yaw_diff * 1.4, -0.6, 0.6), 1.0 - exp(-3.0 * delta))
+	var desired_pitch := clampf(asin(clampf(to.y / maxf(to.length(), 1.0), -1.0, 1.0)), -0.32, 0.30)
+	pitch_angle = lerpf(pitch_angle, desired_pitch, 1.0 - exp(-2.2 * delta))
+	speed = lerpf(speed, target_speed, 1.0 - exp(-0.7 * delta))
+	throttle = clampf((target_speed - 16.0) / 76.0, 0.0, 1.0)
+	var basis := _plane_basis()
+	plane.global_transform = Transform3D(basis, pos)
+	plane.global_position += -basis.z * speed * delta
+	prev_y = plane.global_position.y
+
+
+func _autopilot_step(delta: float) -> void:
+	var pos := plane.global_position
+	if autopilot_phase == 0:
+		# Ponto de aproximação ao sul da pista, alinhado para pousar rumo norte
+		var approach := Vector3(-380, 105, 1780)
+		_steer_towards(approach, 44.0, delta)
+		if pos.distance_to(approach) < 170.0:
+			autopilot_phase = 1
+			_show_message("🛬 Reta final — descendo para a pista…")
+	else:
+		# Reta final: desce mirando o toque em z=1220
+		var glide_y := 8.6 + 2.3 + maxf(0.0, pos.z - 1220.0) * 0.075
+		var target := Vector3(-380, glide_y, 1150)
+		_steer_towards(target, 30.0, delta)
+		pos = plane.global_position
+		if pos.y <= 8.6 + 2.6 or pos.z < 1160.0:
+			plane.global_position.y = 8.6 + 2.3
+			pitch_angle = 0.0
+			roll_angle = 0.0
+			autopilot = false
+			on_ground = true
+			throttle = 0.0
+			_show_message("🛬 Pouso automático concluído! Acelere o MOTOR para decolar.")
+
+
+func _ground_roll(delta: float) -> void:
+	# Rolagem no solo: acelera com o MOTOR, freia sozinho, decola com velocidade
+	var pitch_input := -joy_value.y
+	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+		pitch_input += 1.0
+	if Input.is_key_pressed(KEY_SHIFT):
+		throttle = clampf(throttle + delta * 0.55, 0.0, 1.0)
+	if Input.is_key_pressed(KEY_CTRL) or Input.is_key_pressed(KEY_SPACE):
+		throttle = clampf(throttle - delta * 0.9, 0.0, 1.0)
+	speed = clampf(speed + (throttle * 26.0 - 4.5 - speed * 0.10) * delta, 0.0, 95.0)
+	yaw_angle -= joy_value.x * 0.55 * delta * clampf(speed / 22.0, 0.0, 1.0)
+	pitch_angle = lerpf(pitch_angle, 0.0, 1.0 - exp(-4.0 * delta))
+	roll_angle = lerpf(roll_angle, 0.0, 1.0 - exp(-4.0 * delta))
+	var basis := _plane_basis()
+	plane.global_transform = Transform3D(basis, plane.global_position)
+	plane.global_position += -basis.z * speed * delta
+	var ground := maxf(terrain_height(plane.global_position.x, plane.global_position.z), 0.0)
+	var surface := ground
+	if _on_runway(plane.global_position):
+		surface = maxf(surface, 8.6)
+	plane.global_position.y = surface + 2.3
+	prev_y = plane.global_position.y
+	if speed > 35.0 and (pitch_input > 0.25 or throttle > 0.88):
+		on_ground = false
+		pitch_angle = 0.20
+		plane.global_position.y += 1.5
+		_show_message("🛫 Decolando!")

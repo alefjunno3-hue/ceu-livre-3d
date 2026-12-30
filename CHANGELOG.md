@@ -1,5 +1,11 @@
 # Novidades do Céu Livre 3D
 
+## [0.3.0] - 2026-12-30
+
+- 🛬 Botão POUSAR AUTOMÁTICO perto do aeroporto: o avião alinha, desce e pousa sozinho na pista.
+- Pouso suave não explode mais: tocando devagar e alinhado, o avião rola na pista e pode decolar de novo acelerando o MOTOR.
+- Controles melhores: joystick nasce onde o dedo toca (metade esquerda da tela), com zona morta e curva de sensibilidade; avião responde mais rápido.
+
 ## [0.2.1] - 2026-12-30
 
 - Correção da tela de atualização: botão ATUALIZAR AGORA sempre visível (notas com rolagem).

@@ -1,5 +1,10 @@
 # Novidades do Céu Livre 3D
 
+## [0.10.2] - 2026-12-30
+
+- 🛫 O avião agora começa parado na cabeceira da pista do Aeroporto do Recife: você acelera o MOTOR e decola quando quiser.
+- 🪧 Placas verdes da BR-232 ao longo da estrada para Caruaru.
+
 ## [0.10.1] - 2026-12-30
 
 - 🌵 Caruaru sem mar: o Agreste agora é planalto seco de caatinga, como no mapa de Pernambuco — mar só no litoral.

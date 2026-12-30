@@ -8,7 +8,7 @@ const TERRAIN_RES := 192
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.10.1"
+const APP_VERSION := "0.10.2"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -1113,15 +1113,16 @@ func _reset_plane() -> void:
 	yaw_angle = 0.0
 	pitch_angle = 0.0
 	roll_angle = 0.0
-	plane.global_transform = Transform3D(Basis.IDENTITY, Vector3(-380, 78, 1360))
-	speed = 46.0
-	throttle = 0.55
+	# Começa parado na cabeceira da pista do Aeroporto do Recife
+	plane.global_transform = Transform3D(Basis.IDENTITY, Vector3(-380, 10.9, 1300))
+	speed = 0.0
+	throttle = 0.0
 	crashed = false
 	exploded = false
 	autopilot = false
-	on_ground = false
+	on_ground = true
 	plane.visible = true
-	_show_message("Voo livre: explore o arquipélago!")
+	_show_message("🛫 Acelere o MOTOR para decolar!")
 	_update_camera(1.0)
 
 
@@ -2844,6 +2845,14 @@ func _build_caruaru() -> void:
 	# BR-232 ligando Recife a Caruaru
 	_road_ribbon(city, [Vector3(-500, 0, 500), Vector3(-1100, 0, 430),
 		Vector3(-1700, 0, 390), Vector3(-2150, 0, 360)], 18.0, _mat(Color(0.15, 0.15, 0.17), 0.95))
+	# Placas da BR-232 ao longo da estrada
+	for t in [0.15, 0.38, 0.62, 0.85]:
+		var px := lerpf(-500.0, -2150.0, t)
+		var pz := lerpf(500.0, 360.0, t) + 16.0
+		var py := terrain_height(px, pz)
+		_cylinder(city, Vector3(px, py + 4.5, pz), 0.35, 0.35, 9.0, _mat(Color(0.55, 0.57, 0.60), 0.6))
+		_box(city, Vector3(px, py + 10.5, pz), Vector3(13, 6.5, 0.6), _mat(Color(0.08, 0.42, 0.24), 0.6))
+		_box(city, Vector3(px, py + 10.5, pz - 0.35), Vector3(10.5, 4.2, 0.2), _mat(Color(0.96, 0.96, 0.94), 0.6))
 	# Grade urbana de Caruaru
 	for gx in range(9):
 		for gz in range(9):

@@ -1,0 +1,121 @@
+name: Publicar atualização (APK no GitHub Releases)
+
+# Toda atualização sai daqui: ao enviar código para a main com uma
+# APP_VERSION nova em scripts/main.gd, este workflow compila o APK,
+# cria a Release vX.Y.Z e o app passa a exigir a atualização.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: 4.8-stable
+  GODOT_TEMPLATES_DIR: 4.8.stable
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Ler versão do jogo
+        id: version
+        run: |
+          VERSION=$(grep -oP 'const APP_VERSION := "\K[^"]+' scripts/main.gd)
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          CODE=$(echo "$VERSION" | awk -F. '{print $1*10000 + $2*100 + $3}')
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "Versão: $VERSION (code $CODE)"
+
+      - name: Verificar se a Release já existe
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v${{ steps.version.outputs.version }}" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+            echo "Release v${{ steps.version.outputs.version }} já existe; nada a publicar."
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Configurar Java 17
+        if: steps.check.outputs.exists == 'false'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Configurar Android SDK
+        if: steps.check.outputs.exists == 'false'
+        uses: android-actions/setup-android@v3
+
+      - name: Instalar pacotes do Android SDK
+        if: steps.check.outputs.exists == 'false'
+        run: |
+          sdkmanager "platform-tools" "build-tools;36.1.0" "platforms;android-36" >/dev/null
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+
+      - name: Baixar Godot e templates de exportação
+        if: steps.check.outputs.exists == 'false'
+        run: |
+          curl -L --fail -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_VERSION}_linux.x86_64" godot
+          chmod +x godot
+          curl -L --fail -o templates.tpz "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_export_templates.tpz"
+          mkdir -p ~/.local/share/godot/export_templates/${GODOT_TEMPLATES_DIR} /tmp/templates
+          unzip -q templates.tpz -d /tmp/templates
+          cp -r /tmp/templates/templates/* ~/.local/share/godot/export_templates/${GODOT_TEMPLATES_DIR}/
+
+      - name: Preparar assinatura do APK
+        if: steps.check.outputs.exists == 'false'
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ]; then
+            echo "::error::Secret ANDROID_KEYSTORE_BASE64 não configurado. Sem a mesma chave de assinatura, o Android recusa atualizar o app instalado."
+            exit 1
+          fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+
+      - name: Compilar APK
+        if: steps.check.outputs.exists == 'false'
+        env:
+          GODOT_ANDROID_KEYSTORE_RELEASE_PATH: ${{ runner.temp }}/release.keystore
+          GODOT_ANDROID_KEYSTORE_RELEASE_USER: ${{ secrets.ANDROID_KEYSTORE_USER }}
+          GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          sed -i "s|^version/code=.*|version/code=${{ steps.version.outputs.code }}|" export_presets.cfg
+          sed -i "s|^version/name=.*|version/name=\"${{ steps.version.outputs.version }}\"|" export_presets.cfg
+          mkdir -p ~/.config/godot ~/.local/share/godot/keystores build
+          keytool -genkeypair -keystore ~/.local/share/godot/keystores/debug.keystore -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -storepass android -keypass android -dname "CN=Android Debug,O=Android,C=US"
+          cat > ~/.config/godot/editor_settings-4.8.tres <<EOF
+          [gd_resource type="EditorSettings" format=3]
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_SDK_ROOT"
+          export/android/java_sdk_path = "$JAVA_HOME"
+          export/android/debug_keystore = "$HOME/.local/share/godot/keystores/debug.keystore"
+          export/android/debug_keystore_pass = "android"
+          EOF
+          ./godot --headless --path . --import
+          ./godot --headless --path . --export-release "Android" "build/ceu-livre-3d-v${{ steps.version.outputs.version }}.apk"
+          ls -la build/
+
+      - name: Publicar Release no GitHub
+        if: steps.check.outputs.exists == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VERSION="${{ steps.version.outputs.version }}"
+          awk "/^## \[$VERSION\]/{flag=1;next} /^## \[/{flag=0} flag" CHANGELOG.md > /tmp/notes.md
+          if [ ! -s /tmp/notes.md ]; then
+            echo "Nova versão $VERSION do Céu Livre 3D. Atualização obrigatória no app." > /tmp/notes.md
+          fi
+          gh release create "v$VERSION" "build/ceu-livre-3d-v$VERSION.apk" \
+            --title "Céu Livre 3D v$VERSION" \
+            --notes-file /tmp/notes.md
+

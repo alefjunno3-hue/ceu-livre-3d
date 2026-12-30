@@ -1,5 +1,11 @@
 # Novidades do Céu Livre 3D
 
+## [0.7.0] - 2026-12-30
+
+- 🛬 Botão POUSAR AUTO agora fica na pilha da direita, junto de CÂMERA, REINICIAR e DESAFIO.
+- 🔊 Som de verdade: motor encorpado que responde ao acelerador e à aceleração, vento que cresce com a velocidade e pressão sonora na corrida de decolagem.
+- ⚙ Nova aba CONFIG/Perfil: versão do jogo, horas de voo salvas, voos, pousos, quedas, lugares descobertos, recordes de altitude e velocidade, e interruptores de som e sombras.
+
 ## [0.6.1] - 2026-12-30
 
 - 🏙️ Região Metropolitana inteira: Jaboatão, Paulista, Camaragibe, São Lourenço da Mata, Moreno, Abreu e Lima/Igarassu e Olinda, com milhares de casas e solo urbano com malha de ruas (acabou a grama na cidade!).

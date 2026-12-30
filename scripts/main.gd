@@ -8,7 +8,7 @@ const TERRAIN_RES := 192
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.6.1"
+const APP_VERSION := "0.7.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -41,6 +41,13 @@ var land_button: Button
 var joy_origin := Vector2.ZERO
 var joy_active := false
 var birds: Array = []
+var prev_speed := 0.0
+var stats := {"flight_seconds": 0.0, "flights": 0, "landings": 0, "crashes": 0,
+	"max_altitude": 0.0, "max_speed": 0.0, "sound": true, "shadows": true}
+var stats_save_timer := 0.0
+var profile_panel: Panel
+var profile_label: Label
+var accel_smooth := 0.0
 var foam_rings: Array = []
 var ai_planes: Array = []
 var balloons: Array = []
@@ -88,6 +95,7 @@ func _ready() -> void:
 	noise.frequency = 0.0016
 	noise.fractal_octaves = 4
 	_parse_args()
+	_load_stats()
 	_build_environment()
 	_build_terrain()
 	_build_ocean()
@@ -103,6 +111,7 @@ func _ready() -> void:
 	_build_rings()
 	_build_plane()
 	_build_hud()
+	_apply_settings()
 	_reset_plane()
 	if screenshot_path != "":
 		_setup_screenshot_pose()
@@ -1016,9 +1025,17 @@ func _build_plane() -> void:
 	player.name = "Motor"
 	add_child(player)
 	player.play()
+	var wind := AudioStreamPlayer.new()
+	wind.stream = _make_wind_sound()
+	wind.volume_db = -34.0
+	wind.name = "Vento"
+	add_child(wind)
+	wind.play()
 
 
 func _reset_plane() -> void:
+	stats["flights"] = int(stats["flights"]) + 1
+	_save_stats()
 	yaw_angle = 0.0
 	pitch_angle = 0.0
 	roll_angle = 0.0
@@ -1142,15 +1159,16 @@ func _build_hud() -> void:
 		_update_ring_highlight()
 		_show_message("Desafio dos anéis: siga o anel dourado!" if challenge_active else "Voo livre: explore o arquipélago!"))
 	land_button = Button.new()
-	land_button.text = "🛬 POUSAR AUTOMÁTICO"
-	land_button.custom_minimum_size = Vector2(430, 84)
-	land_button.add_theme_font_size_override("font_size", 34)
-	land_button.add_theme_stylebox_override("normal", _panel_style(Color(0.10, 0.55, 0.28, 0.92), 22))
-	land_button.add_theme_stylebox_override("pressed", _panel_style(Color(0.06, 0.38, 0.19, 0.95), 22))
-	land_button.set_anchors_preset(Control.PRESET_CENTER_BOTTOM)
-	land_button.position = Vector2(-215, -118)
+	land_button.text = "🛬 POUSAR AUTO"
+	land_button.custom_minimum_size = Vector2(196, 56)
+	land_button.add_theme_font_size_override("font_size", 22)
+	land_button.add_theme_stylebox_override("normal", _panel_style(Color(0.10, 0.55, 0.28, 0.92), 16))
+	land_button.add_theme_stylebox_override("pressed", _panel_style(Color(0.06, 0.38, 0.19, 0.95), 16))
+	land_button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	land_button.position = Vector2(-250, 222)
 	land_button.visible = false
 	land_button.pressed.connect(_toggle_autopilot)
+	_make_button(root, "⚙ CONFIG", Vector2(-250, 290), true, func() -> void: _toggle_profile(root))
 	_build_splash(root)
 	root.add_child(land_button)
 
@@ -1304,6 +1322,15 @@ func _process(delta: float) -> void:
 	elapsed += delta
 	frame_count += 1
 	_animate_ambient(delta)
+	_update_engine_audio(delta)
+	if screenshot_path == "" and not crashed and not update_required:
+		stats["flight_seconds"] = float(stats["flight_seconds"]) + delta
+		stats["max_altitude"] = maxf(float(stats["max_altitude"]), plane.global_position.y)
+		stats["max_speed"] = maxf(float(stats["max_speed"]), speed * 3.6)
+		stats_save_timer += delta
+		if stats_save_timer > 15.0:
+			stats_save_timer = 0.0
+			_save_stats()
 	if screenshot_path != "":
 		if screenshot_shot == 9 and frame_count == 26:
 			_explode()
@@ -1420,9 +1447,6 @@ func _process(delta: float) -> void:
 	_check_ring()
 	_update_camera(delta)
 	_update_hud()
-	var motor := get_node_or_null("Motor") as AudioStreamPlayer
-	if motor:
-		motor.pitch_scale = 0.72 + throttle * 0.75
 
 
 func _animate_ambient(delta: float) -> void:
@@ -1595,7 +1619,7 @@ func _update_hud() -> void:
 	if land_button:
 		var dist_airport := Vector2(plane.global_position.x + 380.0, plane.global_position.z - 980.0).length()
 		land_button.visible = autopilot or (not on_ground and not crashed and dist_airport < 1100.0 and plane.global_position.y < 320.0)
-		land_button.text = "✋ ASSUMIR CONTROLE" if autopilot else "🛬 POUSAR AUTOMÁTICO"
+		land_button.text = "✋ ASSUMIR" if autopilot else "🛬 POUSAR AUTO"
 
 
 # ---------------------------------------------------------------- prints
@@ -1807,13 +1831,17 @@ func _make_engine_sound() -> AudioStreamWAV:
 	var frames := mix_rate * 2
 	var data := PackedByteArray()
 	data.resize(frames * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 777
+	var noise_lp := 0.0
 	for i in range(frames):
 		var t := float(i) / mix_rate
-		var v := 0.55 * sin(TAU * 55.0 * t) + 0.32 * sin(TAU * 110.0 * t) \
-			+ 0.18 * sin(TAU * 165.0 * t) + 0.10 * sin(TAU * 220.0 * t) \
-			+ 0.06 * sin(TAU * 330.0 * t)
-		v *= 0.82 + 0.18 * sin(TAU * 27.5 * t)
-		data.encode_s16(i * 2, int(clampf(v, -1.0, 1.0) * 24000.0))
+		noise_lp = lerpf(noise_lp, rng.randf_range(-1.0, 1.0), 0.08)
+		var v := 0.50 * sin(TAU * 55.0 * t) + 0.34 * sin(TAU * 110.0 * t) \
+			+ 0.20 * sin(TAU * 165.0 * t) + 0.12 * sin(TAU * 220.0 * t) \
+			+ 0.07 * sin(TAU * 330.0 * t) + 0.16 * noise_lp
+		v *= 0.80 + 0.20 * sin(TAU * 27.5 * t)
+		data.encode_s16(i * 2, int(clampf(v, -1.0, 1.0) * 25000.0))
 	var stream := AudioStreamWAV.new()
 	stream.format = AudioStreamWAV.FORMAT_16_BITS
 	stream.mix_rate = mix_rate
@@ -2038,6 +2066,8 @@ func _build_people() -> void:
 
 
 func _explode() -> void:
+	stats["crashes"] = int(stats["crashes"]) + 1
+	_save_stats()
 	exploded = true
 	plane.visible = false
 	shake = 1.6
@@ -2222,6 +2252,8 @@ func _autopilot_step(delta: float) -> void:
 			autopilot = false
 			on_ground = true
 			throttle = 0.0
+			stats["landings"] = int(stats["landings"]) + 1
+			_save_stats()
 			_show_message("🛬 Pouso automático concluído! Acelere o MOTOR para decolar.")
 
 
@@ -2365,3 +2397,146 @@ func _build_metro() -> void:
 	var mmi_roof := MultiMeshInstance3D.new()
 	mmi_roof.multimesh = mm_roof
 	add_child(mmi_roof)
+
+
+func _make_wind_sound() -> AudioStreamWAV:
+	# Vento: ruído filtrado em loop (volume sobe com a velocidade)
+	var mix_rate := 22050
+	var frames := mix_rate * 3
+	var data := PackedByteArray()
+	data.resize(frames * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4242
+	var lp := 0.0
+	var samples: Array = []
+	for i in range(frames):
+		lp = lerpf(lp, rng.randf_range(-1.0, 1.0), 0.045)
+		samples.append(lp)
+	for i in range(frames):
+		var fade := 1.0
+		if i < 2205:
+			fade = float(i) / 2205.0
+		elif i > frames - 2205:
+			fade = float(frames - i) / 2205.0
+		var v: float = lerpf(samples[i], samples[(i + frames / 2) % frames], 1.0 - fade) * 1.5
+		data.encode_s16(i * 2, int(clampf(v, -1.0, 1.0) * 22000.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = mix_rate
+	stream.stereo = false
+	stream.data = data
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_end = frames
+	return stream
+
+
+func _update_engine_audio(delta: float) -> void:
+	# Pressão sonora contínua: motor responde ao acelerador e à aceleração,
+	# vento cresce com a velocidade, tremida na corrida de decolagem.
+	if delta > 0.0:
+		var accel := (speed - prev_speed) / delta
+		accel_smooth = lerpf(accel_smooth, accel, 1.0 - exp(-2.5 * delta))
+	prev_speed = speed
+	var motor := get_node_or_null("Motor") as AudioStreamPlayer
+	if motor:
+		var target_pitch := 0.66 + throttle * 0.85 + clampf(accel_smooth * 0.012, -0.08, 0.14)
+		motor.pitch_scale = lerpf(motor.pitch_scale, target_pitch, 1.0 - exp(-3.0 * delta))
+		var target_vol := -21.0 + throttle * 11.0 + clampf(accel_smooth * 0.35, -2.0, 3.5)
+		if on_ground and speed > 12.0:
+			target_vol += clampf((speed - 12.0) * 0.09, 0.0, 3.0)
+		if crashed:
+			target_vol = -40.0
+		motor.volume_db = lerpf(motor.volume_db, target_vol, 1.0 - exp(-3.0 * delta))
+	var wind := get_node_or_null("Vento") as AudioStreamPlayer
+	if wind:
+		var wind_vol := -38.0 + clampf(speed * 0.34, 0.0, 26.0)
+		if on_ground:
+			wind_vol -= 7.0
+		if crashed:
+			wind_vol = -44.0
+		wind.volume_db = lerpf(wind.volume_db, wind_vol, 1.0 - exp(-2.0 * delta))
+		wind.pitch_scale = 0.75 + clampf(speed * 0.006, 0.0, 0.65)
+
+
+# ---------------------------------------------------------------- perfil e configurações
+func _load_stats() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load("user://perfil.cfg") == OK:
+		for key in stats.keys():
+			stats[key] = cfg.get_value("perfil", key, stats[key])
+
+
+func _save_stats() -> void:
+	var cfg := ConfigFile.new()
+	for key in stats.keys():
+		cfg.set_value("perfil", key, stats[key])
+	cfg.save("user://perfil.cfg")
+
+
+func _toggle_profile(root: Control) -> void:
+	if profile_panel and is_instance_valid(profile_panel):
+		profile_panel.queue_free()
+		profile_panel = null
+		return
+	profile_panel = Panel.new()
+	profile_panel.set_anchors_preset(Control.PRESET_CENTER)
+	profile_panel.position = Vector2(-330, -300)
+	profile_panel.size = Vector2(660, 600)
+	profile_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.04, 0.11, 0.20, 0.96), 26))
+	root.add_child(profile_panel)
+	var title := Label.new()
+	title.text = "⚙  Perfil e configurações"
+	title.add_theme_font_size_override("font_size", 38)
+	title.add_theme_color_override("font_color", Color.WHITE)
+	title.position = Vector2(36, 26)
+	profile_panel.add_child(title)
+	profile_label = Label.new()
+	profile_label.add_theme_font_size_override("font_size", 27)
+	profile_label.add_theme_color_override("font_color", Color(0.88, 0.93, 1.0))
+	profile_label.position = Vector2(36, 92)
+	profile_panel.add_child(profile_label)
+	_refresh_profile()
+	var y := 392.0
+	for entry in [["🔊 Som: ", "sound"], ["🌤️ Sombras: ", "shadows"]]:
+		var btn := Button.new()
+		btn.custom_minimum_size = Vector2(280, 62)
+		btn.position = Vector2(36 if entry[1] == "sound" else 344, y)
+		btn.add_theme_font_size_override("font_size", 25)
+		btn.add_theme_stylebox_override("normal", _panel_style(Color(0.10, 0.24, 0.40, 0.95), 16))
+		btn.text = entry[0] + ("LIGADO" if bool(stats[entry[1]]) else "DESLIGADO")
+		var key: String = entry[1]
+		btn.pressed.connect(func() -> void:
+			stats[key] = not bool(stats[key])
+			btn.text = entry[0] + ("LIGADO" if bool(stats[key]) else "DESLIGADO")
+			_apply_settings()
+			_save_stats())
+		profile_panel.add_child(btn)
+	var close_btn := Button.new()
+	close_btn.text = "FECHAR"
+	close_btn.custom_minimum_size = Vector2(588, 66)
+	close_btn.position = Vector2(36, 492)
+	close_btn.add_theme_font_size_override("font_size", 28)
+	close_btn.add_theme_stylebox_override("normal", _panel_style(Color(0.10, 0.55, 0.28, 0.95), 16))
+	close_btn.pressed.connect(func() -> void:
+		profile_panel.queue_free()
+		profile_panel = null)
+	profile_panel.add_child(close_btn)
+
+
+func _refresh_profile() -> void:
+	if not profile_label:
+		return
+	var secs := int(float(stats["flight_seconds"]))
+	var hours := secs / 3600
+	var mins := (secs % 3600) / 60
+	profile_label.text = "Versão do jogo: v%s\nHoras de voo: %dh %02dmin\nVoos: %d   ·   Pousos: %d   ·   Quedas: %d\nLugares descobertos: %d de %d\n★ Pontos: %d\nAltitude máxima: %d m\nVelocidade máxima: %d km/h" % [
+		APP_VERSION, hours, mins, int(stats["flights"]), int(stats["landings"]),
+		int(stats["crashes"]), discovered.size(), PLACES.size(), score,
+		int(float(stats["max_altitude"])), int(float(stats["max_speed"]))]
+
+
+func _apply_settings() -> void:
+	AudioServer.set_bus_mute(0, not bool(stats["sound"]))
+	for node in get_children():
+		if node is DirectionalLight3D:
+			(node as DirectionalLight3D).shadow_enabled = bool(stats["shadows"])

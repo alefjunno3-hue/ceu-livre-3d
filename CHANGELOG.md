@@ -1,5 +1,12 @@
 # Novidades do Céu Livre 3D
 
+## [0.9.5] - 2026-12-30
+
+- 🌊 Água com espuma na beira da praia (shader enviado pelo Alef): a arrebentação aparece onde o mar encontra a areia, com fresnel mais forte no reflexo do céu.
+- 🏘️ Prédios e casas gerados ao longo das ruas reais do Recife (código do Alef), mais altos perto do centro e de Boa Viagem, em malha única leve.
+- 💨 Fumaça do escapamento (código do Alef): sai mais forte ao acelerar e some ao reduzir o motor.
+- 🎥 Câmera com vibração sutil conforme a velocidade e tremida na corrida de decolagem/pouso (código do Alef), mantendo o FOV que abre ao acelerar.
+
 ## [0.9.1] - 2026-12-30
 
 - 🌫️ Névoa atmosférica por altitude (segundo código do Alef): quanto mais alto, mais a névoa aumenta e fica azulada, como na atmosfera de verdade.

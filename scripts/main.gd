@@ -8,7 +8,7 @@ const TERRAIN_RES := 192
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.9.1"
+const APP_VERSION := "0.9.5"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -47,6 +47,7 @@ var stats := {"flight_seconds": 0.0, "flights": 0, "landings": 0, "crashes": 0,
 var stats_save_timer := 0.0
 var profile_panel: Panel
 var world_env: Environment
+var exhaust_smoke: GPUParticles3D
 var profile_label: Label
 var accel_smooth := 0.0
 var foam_rings: Array = []
@@ -104,6 +105,7 @@ func _ready() -> void:
 	_build_city()
 	_build_metro()
 	_build_real_roads()
+	_build_street_buildings()
 	_build_airport()
 	_build_landmarks()
 	_build_traffic()
@@ -335,6 +337,7 @@ shader_type spatial;
 render_mode depth_draw_opaque, specular_schlick_ggx;
 uniform vec4 deep : source_color = vec4(0.002, 0.045, 0.16, 1.0);
 uniform vec4 shallow : source_color = vec4(0.01, 0.30, 0.42, 1.0);
+uniform sampler2D depth_tex : hint_depth_texture, filter_linear_mipmap;
 uniform vec4 sky_reflect : source_color = vec4(0.30, 0.45, 0.62, 1.0);
 varying vec3 world_pos;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -358,9 +361,13 @@ void fragment() {
 	float hz = vnoise(p1 + vec2(0.0, e)) + vnoise(p2 + vec2(0.0, e)) * 0.6;
 	vec3 n = normalize(vec3((h - hx) * 0.38, 1.0, (h - hz) * 0.38));
 	NORMAL = normalize((VIEW_MATRIX * vec4(n, 0.0)).xyz);
-	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+	float fres = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.5);
 	vec3 col = mix(deep.rgb, shallow.rgb, clamp(h * 0.45, 0.0, 1.0));
 	col = mix(col, sky_reflect.rgb, clamp(fres * 0.85, 0.0, 1.0));
+	// Espuma da arrebentação: faixas animadas nas águas rasas
+	float foam_band = smoothstep(0.93, 0.995, sin(world_pos.x * 0.055 + world_pos.z * 0.04 - TIME * 1.35));
+	float foam = foam_band * smoothstep(0.55, 0.85, h) * 0.16;
+	col = mix(col, vec3(0.92, 0.96, 1.0), foam);
 	ALBEDO = col;
 	ROUGHNESS = 0.20;
 	SPECULAR = 0.65;
@@ -1015,6 +1022,49 @@ func _build_plane() -> void:
 	# Luzes de navegação
 	_sphere(plane, Vector3(-7.2, 0.5, -0.2), 0.18, _emissive(Color(1, 0.15, 0.15), Color(1, 0.1, 0.1), 2.0))
 	_sphere(plane, Vector3(7.2, 0.5, -0.2), 0.18, _emissive(Color(0.15, 1, 0.35), Color(0.1, 1, 0.3), 2.0))
+	# Fumaça do escapamento (código do Alef): intensidade com motor/velocidade
+	exhaust_smoke = GPUParticles3D.new()
+	exhaust_smoke.amount = 90
+	exhaust_smoke.lifetime = 2.4
+	exhaust_smoke.preprocess = 1.2
+	exhaust_smoke.randomness = 0.45
+	exhaust_smoke.visibility_aabb = AABB(Vector3(-14, -6, -4), Vector3(28, 16, 60))
+	exhaust_smoke.position = Vector3(0, -0.55, -2.6)
+	var smoke_mat := ParticleProcessMaterial.new()
+	smoke_mat.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	smoke_mat.emission_sphere_radius = 0.16
+	smoke_mat.direction = Vector3(0, 0.12, 1)
+	smoke_mat.spread = 15.0
+	smoke_mat.initial_velocity_min = 2.0
+	smoke_mat.initial_velocity_max = 4.5
+	smoke_mat.gravity = Vector3(0, 0.55, 0)
+	smoke_mat.scale_min = 0.35
+	smoke_mat.scale_max = 1.05
+	var smoke_curve := Curve.new()
+	smoke_curve.add_point(Vector2(0.0, 0.35))
+	smoke_curve.add_point(Vector2(0.35, 1.0))
+	smoke_curve.add_point(Vector2(1.0, 2.3))
+	var smoke_curve_tex := CurveTexture.new()
+	smoke_curve_tex.curve = smoke_curve
+	smoke_mat.scale_curve = smoke_curve_tex
+	var smoke_grad := Gradient.new()
+	smoke_grad.set_color(0, Color(0.86, 0.86, 0.89, 0.42))
+	smoke_grad.add_point(0.4, Color(0.72, 0.72, 0.75, 0.26))
+	smoke_grad.set_color(1, Color(0.62, 0.62, 0.66, 0.0))
+	var smoke_grad_tex := GradientTexture1D.new()
+	smoke_grad_tex.gradient = smoke_grad
+	smoke_mat.color_ramp = smoke_grad_tex
+	exhaust_smoke.process_material = smoke_mat
+	var smoke_quad := QuadMesh.new()
+	smoke_quad.size = Vector2(1.15, 1.15)
+	var smoke_quad_mat := StandardMaterial3D.new()
+	smoke_quad_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	smoke_quad_mat.shading_mode = StandardMaterial3D.SHADING_MODE_UNSHADED
+	smoke_quad_mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	smoke_quad_mat.vertex_color_use_as_albedo = true
+	smoke_quad.material = smoke_quad_mat
+	exhaust_smoke.draw_pass_1 = smoke_quad
+	plane.add_child(exhaust_smoke)
 	# Câmera
 	camera = Camera3D.new()
 	camera.fov = 68.0
@@ -1616,6 +1666,12 @@ func _update_camera(delta: float) -> void:
 	if shake > 0.01:
 		camera.global_position += Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * shake
 		shake = lerpf(shake, 0.0, 1.0 - exp(-2.6 * delta))
+	# Vibração sutil da câmera com a velocidade e na corrida no solo (código do Alef)
+	var vib := clampf(speed / 60.0, 0.0, 1.4) * 0.028
+	if on_ground and speed > 10.0:
+		vib += clampf(speed * 0.0022, 0.0, 0.11)
+	if vib > 0.004 and camera_mode != 1:
+		camera.global_position += Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * vib
 
 
 func _update_hud() -> void:
@@ -2457,6 +2513,10 @@ func _update_engine_audio(delta: float) -> void:
 		if crashed:
 			target_vol = -40.0
 		motor.volume_db = lerpf(motor.volume_db, target_vol, 1.0 - exp(-3.0 * delta))
+	if exhaust_smoke:
+		var intensity := clampf((throttle * 0.75 + speed / 130.0 - 0.12), 0.0, 1.0)
+		exhaust_smoke.amount_ratio = 0.15 + intensity * 0.85
+		exhaust_smoke.emitting = not crashed and intensity > 0.03
 	var wind := get_node_or_null("Vento") as AudioStreamPlayer
 	if wind:
 		var wind_vol := -38.0 + clampf(speed * 0.34, 0.0, 26.0)
@@ -2613,3 +2673,75 @@ func _build_real_roads() -> void:
 	mi.name = "RuasReaisOSM"
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(mi)
+
+
+# ---------------------------------------------------------------- prédios ao longo das ruas reais
+func _build_street_buildings() -> void:
+	# Ideia do Alef: casas/prédios nas laterais das ruas reais (OSM),
+	# em MultiMesh para não pesar no celular.
+	var text := FileAccess.get_file_as_string("res://assets/ruas-recife.txt")
+	if text.is_empty():
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 60606
+	var transforms: Array = []
+	var colors: Array = []
+	var tints := [Color(0.92, 0.86, 0.76), Color(0.85, 0.72, 0.60), Color(0.74, 0.82, 0.90),
+		Color(0.94, 0.94, 0.95), Color(0.88, 0.76, 0.70), Color(0.80, 0.88, 0.80)]
+	for line in text.split("\n"):
+		if transforms.size() >= 2600:
+			break
+		if line.length() < 8:
+			continue
+		var parts := line.split(" ")
+		var width := float(parts[0])
+		var pts: Array = []
+		for i in range(1, parts.size()):
+			var xy := parts[i].split(",")
+			if xy.size() == 2:
+				pts.append(Vector2(float(xy[0]), float(xy[1])))
+		for i in range(pts.size() - 1):
+			if rng.randf() > 0.55:
+				continue
+			var a: Vector2 = pts[i]
+			var b: Vector2 = pts[i + 1]
+			var mid := (a + b) * 0.5
+			var dir := (b - a).normalized()
+			var right := Vector2(-dir.y, dir.x)
+			for side in [-1.0, 1.0]:
+				if transforms.size() >= 2600 or rng.randf() > 0.72:
+					continue
+				var pos2: Vector2 = mid + right * side * (width * 0.5 + rng.randf_range(11.0, 17.0))
+				if pos2.x > 800.0 and pos2.y > 220.0 and pos2.y < 1560.0:
+					continue # torres de Boa Viagem já existem
+				if Vector2(pos2.x + 380.0, pos2.y - 980.0).length() < 420.0:
+					continue # aeroporto
+				var gy := terrain_height(pos2.x, pos2.y)
+				if gy < 6.5 or gy > 70.0:
+					continue
+				var center_dist := minf(Vector2(pos2.x - 700.0, pos2.y + 200.0).length(),
+					Vector2(pos2.x - 850.0, pos2.y - 700.0).length())
+				var height := rng.randf_range(8.0, 26.0)
+				if center_dist < 520.0:
+					height *= rng.randf_range(1.3, 2.3)
+				var w := rng.randf_range(15.0, 24.0)
+				transforms.append([pos2.x, gy, pos2.y, w, height, atan2(dir.x, dir.y)])
+				colors.append(tints[rng.randi() % tints.size()])
+	if transforms.is_empty():
+		return
+	var body_mesh := BoxMesh.new()
+	body_mesh.size = Vector3(1, 1, 1)
+	body_mesh.material = _facade_texture(Color(0.95, 0.93, 0.91), Color(0.16, 0.28, 0.42), 55)
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = true
+	mm.mesh = body_mesh
+	mm.instance_count = transforms.size()
+	for i in range(transforms.size()):
+		var t: Array = transforms[i]
+		var basis := Basis(Vector3.UP, t[5]).scaled(Vector3(t[3], t[4], t[3]))
+		mm.set_instance_transform(i, Transform3D(basis, Vector3(t[0], t[1] + t[4] * 0.5 - 0.5, t[2])))
+		mm.set_instance_color(i, colors[i])
+	var mmi := MultiMeshInstance3D.new()
+	mmi.multimesh = mm
+	add_child(mmi)

@@ -8,7 +8,7 @@ const TERRAIN_RES := 192
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.9.6"
+const APP_VERSION := "0.10.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -49,6 +49,16 @@ var profile_panel: Panel
 var world_env: Environment
 var exhaust_smoke: GPUParticles3D
 var force_check_feedback := false
+var gps_index := -1
+var gps_line: Line2D
+var gps_beacon: MeshInstance3D
+var gps_label: Label
+const GPS_DESTINATIONS := [
+	["Marco Zero", 903.0, -386.0], ["Boa Viagem", 920.0, 900.0],
+	["Aeroporto do Recife", -380.0, 980.0], ["Olinda", 560.0, -1180.0],
+	["Caruaru", -2350.0, 350.0], ["Jaboatão", -250.0, 1650.0],
+	["Paulista", 350.0, -1750.0],
+]
 var profile_label: Label
 var accel_smooth := 0.0
 var foam_rings: Array = []
@@ -105,6 +115,7 @@ func _ready() -> void:
 	_build_vegetation()
 	_build_city()
 	_build_metro()
+	_build_caruaru()
 	_build_real_roads()
 	_build_street_buildings()
 	_build_airport()
@@ -165,6 +176,8 @@ func terrain_height(x: float, z: float) -> float:
 	h = lerpf(h, recife, blend)
 	# Platô do aeroporto do Recife (Guararapes, pista 18/36)
 	h = _flatten(h, x, z, -380.0, 980.0, 780.0, 8.0)
+	# Caruaru, no Agreste (oeste do mapa)
+	h = _flatten(h, x, z, -2350.0, 350.0, 720.0, 34.0)
 	return h
 
 
@@ -1223,6 +1236,7 @@ func _build_hud() -> void:
 	land_button.visible = false
 	land_button.pressed.connect(_toggle_autopilot)
 	_make_button(root, "⚙ CONFIG", Vector2(-250, 290), true, func() -> void: _toggle_profile(root))
+	_make_button(root, "🧭 GPS", Vector2(-250, 358), true, func() -> void: _cycle_gps())
 	_build_splash(root)
 	root.add_child(land_button)
 
@@ -1690,6 +1704,23 @@ func _update_hud() -> void:
 		var my := (plane.global_position.z + 3200.0) / 6400.0 * 252.0
 		minimap_marker.position = Vector2(mx - 9.0, my - 13.0)
 		minimap_marker.rotation = -yaw_angle
+		if gps_index >= 0 and gps_line and gps_line.visible:
+			var dest: Array = GPS_DESTINATIONS[gps_index]
+			var dx := (float(dest[1]) + 3200.0) / 6400.0 * 252.0
+			var dy := (float(dest[2]) + 3200.0) / 6400.0 * 252.0
+			# Rota em L estilo GTA: primeiro leste-oeste, depois norte-sul
+			gps_line.points = PackedVector2Array([Vector2(mx, my), Vector2(dx, my), Vector2(dx, dy)])
+			var dist_km := Vector2(plane.global_position.x - float(dest[1]),
+				plane.global_position.z - float(dest[2])).length() * 2.5 / 1000.0
+			if hud_place:
+				hud_place.text = "🧭 %s · %.1f km" % [dest[0], dist_km]
+			if dist_km < 0.45:
+				_show_message("🧭 Você chegou: %s! ★" % dest[0])
+				score += 50
+				gps_index = -1
+				gps_line.visible = false
+				if gps_beacon:
+					gps_beacon.visible = false
 	_update_place()
 	joy_knob.position = Vector2(52, 52) + joy_value * 52.0
 	throttle_knob.position = Vector2(0, (1.0 - throttle) * 244.0)
@@ -1938,6 +1969,7 @@ const PLACES := [
 	["Paulista", 350.0, -1750.0],
 	["Camaragibe", -1250.0, -150.0],
 	["São Lourenço da Mata", -1650.0, -750.0],
+	["Caruaru", -2350.0, 350.0],
 	["Aeroporto do Recife", -380.0, 980.0],
 	["Farol", -1750.0, -1200.0],
 	["Turbinas Eólicas", 1850.0, -1000.0],
@@ -1995,6 +2027,12 @@ func _build_minimap(root: Control) -> void:
 	minimap_marker.add_theme_color_override("font_color", Color(1.0, 0.25, 0.25))
 	minimap_marker.pivot_offset = Vector2(9, 13)
 	panel.add_child(minimap_marker)
+	gps_line = Line2D.new()
+	gps_line.width = 5.0
+	gps_line.default_color = Color(0.62, 0.25, 0.95, 0.95)
+	gps_line.visible = false
+	panel.add_child(gps_line)
+	panel.move_child(gps_line, panel.get_child_count() - 2)
 	hud_place = _hud_label(root, "", 24, Vector2(20, 324))
 
 
@@ -2780,3 +2818,88 @@ func _force_update_check() -> void:
 	if err != OK:
 		force_check_feedback = false
 		_show_message("⚠️ Não consegui verificar agora. Confira a internet e tente de novo.")
+
+
+# ---------------------------------------------------------------- Caruaru + GPS
+func _build_caruaru() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 232232
+	var city := Node3D.new()
+	city.name = "Caruaru"
+	add_child(city)
+	var palettes := [
+		_facade_texture(Color(0.93, 0.88, 0.78), Color(0.18, 0.30, 0.44), 71),
+		_facade_texture(Color(0.88, 0.76, 0.62), Color(0.14, 0.26, 0.40), 72),
+		_facade_texture(Color(0.82, 0.86, 0.90), Color(0.12, 0.24, 0.40), 73),
+	]
+	var roof_mat := _mat(Color(0.55, 0.32, 0.22), 0.85)
+	# BR-232 ligando Recife a Caruaru
+	_road_ribbon(city, [Vector3(-500, 0, 500), Vector3(-1100, 0, 430),
+		Vector3(-1700, 0, 390), Vector3(-2150, 0, 360)], 18.0, _mat(Color(0.15, 0.15, 0.17), 0.95))
+	# Grade urbana de Caruaru
+	for gx in range(9):
+		for gz in range(9):
+			if rng.randf() < 0.22:
+				continue
+			var x := -2350.0 + (gx - 4) * 78.0 + rng.randf_range(-8, 8)
+			var z := 350.0 + (gz - 4) * 78.0 + rng.randf_range(-8, 8)
+			var gy := terrain_height(x, z)
+			var center := Vector2(x + 2350.0, z - 350.0).length()
+			var height := rng.randf_range(10.0, 30.0) * (1.5 if center < 190.0 else 1.0)
+			var w := rng.randf_range(26.0, 42.0)
+			_box(city, Vector3(x, gy + height * 0.5, z), Vector3(w, height, w),
+				palettes[rng.randi() % palettes.size()])
+			_box(city, Vector3(x, gy + height + 1.0, z), Vector3(w + 2.0, 2.0, w + 2.0), roof_mat)
+	# Feira de Caruaru: galpões baixos e coloridos
+	var feira_colors := [Color(0.92, 0.45, 0.20), Color(0.20, 0.55, 0.85), Color(0.95, 0.78, 0.20), Color(0.30, 0.72, 0.42)]
+	for i in range(10):
+		_box(city, Vector3(-2520.0 + (i % 5) * 52.0, terrain_height(-2520.0, 120.0) + 6.0, 120.0 + (i / 5) * 46.0),
+			Vector3(44, 12, 36), _mat(feira_colors[i % 4], 0.8))
+	# Morro Bom Jesus com capela no topo
+	var morro_y := terrain_height(-2180.0, 560.0)
+	_cylinder(city, Vector3(-2180, morro_y + 26.0, 560), 38.0, 95.0, 52.0, _mat(Color(0.30, 0.46, 0.24), 0.95), Vector3.ZERO, 20)
+	_box(city, Vector3(-2180, morro_y + 58.0, 560), Vector3(22, 13, 30), _mat(Color(0.96, 0.94, 0.90), 0.7))
+	_box(city, Vector3(-2180, morro_y + 72.0, 548), Vector3(9, 20, 9), _mat(Color(0.96, 0.94, 0.90), 0.7))
+	_cylinder(city, Vector3(-2180, morro_y + 86.0, 548), 0.4, 7.0, 9.0, roof_mat, Vector3.ZERO, 4)
+	# Alto do Moura: casinhas de artesãos
+	for i in range(16):
+		var x := -2620.0 + rng.randf_range(-70.0, 70.0)
+		var z := 620.0 + rng.randf_range(-60.0, 60.0)
+		var gy := terrain_height(x, z)
+		_box(city, Vector3(x, gy + 5.0, z), Vector3(20, 10, 20),
+			_mat(feira_colors[rng.randi() % 4], 0.85))
+		_box(city, Vector3(x, gy + 11.0, z), Vector3(22, 2.0, 22), roof_mat)
+
+
+func _cycle_gps() -> void:
+	gps_index += 1
+	if gps_index >= GPS_DESTINATIONS.size():
+		gps_index = -1
+		if gps_line:
+			gps_line.visible = false
+		if gps_beacon:
+			gps_beacon.visible = false
+		_show_message("🧭 GPS desligado")
+		return
+	var dest: Array = GPS_DESTINATIONS[gps_index]
+	_show_message("🧭 GPS: rota para %s" % dest[0])
+	if not gps_beacon:
+		var cyl := CylinderMesh.new()
+		cyl.top_radius = 26.0
+		cyl.bottom_radius = 26.0
+		cyl.height = 700.0
+		cyl.radial_segments = 20
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(0.62, 0.25, 0.95, 0.30)
+		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		mat.shading_mode = StandardMaterial3D.SHADING_MODE_UNSHADED
+		mat.no_depth_test = true
+		cyl.material = mat
+		gps_beacon = MeshInstance3D.new()
+		gps_beacon.mesh = cyl
+		gps_beacon.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(gps_beacon)
+	gps_beacon.visible = true
+	gps_beacon.position = Vector3(dest[1], 360.0, dest[2])
+	if gps_line:
+		gps_line.visible = true

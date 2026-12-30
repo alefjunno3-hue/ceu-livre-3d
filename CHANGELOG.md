@@ -1,5 +1,10 @@
 # Novidades do Céu Livre 3D
 
+## [0.10.0] - 2026-12-30
+
+- 🏙️ Caruaru no mapa, no Agreste: cidade com feira, Morro Bom Jesus, Alto do Moura e a BR-232 ligando ao Recife.
+- 🧭 GPS estilo GTA: botão GPS alterna destinos (Marco Zero, Boa Viagem, Aeroporto, Olinda, Caruaru, Jaboatão, Paulista) com rota roxa no minimapa, feixe de luz no destino e distância na tela.
+
 ## [0.9.6] - 2026-12-30
 
 - 🔄 Novo botão VERIFICAR ATUALIZAÇÃO na aba CONFIG: força a checagem na hora, sem esperar a automática.

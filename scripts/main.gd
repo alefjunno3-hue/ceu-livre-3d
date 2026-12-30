@@ -8,7 +8,7 @@ const TERRAIN_RES := 192
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.1.1"
+const APP_VERSION := "0.1.2"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -766,6 +766,7 @@ func _hud_label(parent: Control, text: String, size: int, pos: Vector2, align :=
 	label.add_theme_constant_override("shadow_offset_y", 2)
 	label.position = pos
 	label.horizontal_alignment = align
+	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(label)
 	return label
 
@@ -801,12 +802,14 @@ func _build_hud() -> void:
 	cross.modulate = Color(1, 1, 1, 0.75)
 	# Joystick (esquerda)
 	joy_base = Panel.new()
+	joy_base.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	joy_base.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
 	joy_base.position = Vector2(46, -226)
 	joy_base.size = Vector2(180, 180)
 	joy_base.add_theme_stylebox_override("panel", _panel_style(Color(0.04, 0.12, 0.22, 0.42), 90))
 	root.add_child(joy_base)
 	joy_knob = Panel.new()
+	joy_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	joy_knob.size = Vector2(76, 76)
 	joy_knob.add_theme_stylebox_override("panel", _panel_style(Color(1, 1, 1, 0.78), 38))
 	joy_base.add_child(joy_knob)
@@ -814,12 +817,14 @@ func _build_hud() -> void:
 	_hud_label(joy_base, "VOO", 22, Vector2(64, -38))
 	# Acelerador (direita)
 	throttle_track = Panel.new()
+	throttle_track.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	throttle_track.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
 	throttle_track.position = Vector2(-126, -330)
 	throttle_track.size = Vector2(72, 300)
 	throttle_track.add_theme_stylebox_override("panel", _panel_style(Color(0.04, 0.12, 0.22, 0.42), 36))
 	root.add_child(throttle_track)
 	throttle_knob = Panel.new()
+	throttle_knob.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	throttle_knob.size = Vector2(72, 56)
 	throttle_knob.add_theme_stylebox_override("panel", _panel_style(Color(0.90, 0.20, 0.22, 0.88), 28))
 	throttle_track.add_child(throttle_knob)
@@ -879,7 +884,7 @@ func _plane_basis() -> Basis:
 	return Basis(Vector3.UP, yaw_angle) * Basis(Vector3.RIGHT, pitch_angle) * Basis(Vector3(0, 0, 1), -roll_angle)
 
 
-func _unhandled_input(event: InputEvent) -> void:
+func _input(event: InputEvent) -> void:
 	if update_required:
 		return
 	var view := get_viewport().get_visible_rect().size
@@ -887,10 +892,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		var touch := event as InputEventScreenTouch
 		var joy_center := Vector2(136, view.y - 136)
 		if touch.pressed:
-			if touch.position.distance_to(joy_center) < 125.0 and joy_touch_id == -1:
+			if touch.position.distance_to(joy_center) < 160.0 and joy_touch_id == -1:
 				joy_touch_id = touch.index
 				_update_joystick(touch.position, joy_center)
-			elif touch.position.x > view.x - 165.0 and touch.position.y > view.y - 360.0 and throttle_touch_id == -1:
+			elif touch.position.x > view.x - 190.0 and touch.position.y > view.y - 380.0 and throttle_touch_id == -1:
 				throttle_touch_id = touch.index
 				_update_throttle_touch(touch.position, view)
 		else:

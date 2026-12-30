@@ -1,5 +1,10 @@
 # Novidades do Céu Livre 3D
 
+## [0.1.2] - 2026-12-30
+
+- Correção dos controles de toque: joystick VOO e acelerador MOTOR agora respondem ao toque (os painéis do HUD estavam bloqueando).
+- Áreas de toque do joystick e do acelerador aumentadas.
+
 ## [0.1.1] - 2026-12-30
 
 - Correção de instalação: APK agora assinado com chave RSA padrão (a anterior era recusada como "pacote inválido" em alguns Android).

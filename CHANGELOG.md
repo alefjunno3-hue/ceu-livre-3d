@@ -1,5 +1,10 @@
 # Novidades do Céu Livre 3D
 
+## [0.8.0] - 2026-12-30
+
+- 🗺️ Ruas reais do Recife e Região Metropolitana (dados OpenStreetMap, o mapa aberto que alimenta vários apps de mapa), desenhadas no chão do jogo na escala dele.
+- 🧭 Minimapa novo estilo mapa de verdade: costa, rios, ruas reais e nomes dos lugares (Olinda, Marco Zero, Boa Viagem, Aeroporto, Jaboatão, Paulista, Camaragibe).
+
 ## [0.7.0] - 2026-12-30
 
 - 🛬 Botão POUSAR AUTO agora fica na pilha da direita, junto de CÂMERA, REINICIAR e DESAFIO.

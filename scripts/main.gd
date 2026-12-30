@@ -8,7 +8,7 @@ const TERRAIN_RES := 192
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.7.0"
+const APP_VERSION := "0.8.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -102,6 +102,7 @@ func _ready() -> void:
 	_build_vegetation()
 	_build_city()
 	_build_metro()
+	_build_real_roads()
 	_build_airport()
 	_build_landmarks()
 	_build_traffic()
@@ -303,7 +304,7 @@ void fragment() {
 	urban_mask *= smoothstep(4.0, 8.0, world_pos.y) * (1.0 - smoothstep(55.0, 85.0, world_pos.y));
 	vec2 grid = abs(fract(world_pos.xz / 34.0) - 0.5);
 	float street = smoothstep(0.40, 0.485, max(grid.x, grid.y));
-	vec3 urban_col = mix(vec3(0.46, 0.44, 0.41), vec3(0.16, 0.16, 0.17), street);
+	vec3 urban_col = mix(vec3(0.50, 0.48, 0.45), vec3(0.34, 0.34, 0.35), street * 0.7);
 	urban_col *= 0.82 + detail * 0.36;
 	col = mix(col, urban_col, urban_mask * 0.92);
 	float slope = 1.0 - normal_w.y;
@@ -1609,8 +1610,8 @@ func _update_hud() -> void:
 	else:
 		hud_score.text = "★ %d   Exploração livre" % score
 	if minimap_marker:
-		var mx := (plane.global_position.x + 3200.0) / 6400.0 * 196.0
-		var my := (plane.global_position.z + 3200.0) / 6400.0 * 196.0
+		var mx := (plane.global_position.x + 3200.0) / 6400.0 * 252.0
+		var my := (plane.global_position.z + 3200.0) / 6400.0 * 252.0
 		minimap_marker.position = Vector2(mx - 9.0, my - 13.0)
 		minimap_marker.rotation = -yaw_angle
 	_update_place()
@@ -1893,25 +1894,22 @@ func _update_place() -> void:
 func _build_minimap(root: Control) -> void:
 	var panel := Panel.new()
 	panel.position = Vector2(20, 64)
-	panel.size = Vector2(196, 196)
+	panel.size = Vector2(252, 252)
 	panel.add_theme_stylebox_override("panel", _panel_style(Color(0.03, 0.16, 0.34, 0.72), 18))
 	root.add_child(panel)
-	var islands := [
-		[0.0, 0.0, 1500.0], [-1750.0, -1200.0, 850.0], [1850.0, -1000.0, 950.0],
-		[-1500.0, 1350.0, 800.0], [1750.0, 1500.0, 900.0], [200.0, -2100.0, 750.0],
-	]
-	for isl in islands:
-		var dot := Panel.new()
-		var r: float = isl[2] * 0.60 / 6400.0 * 196.0
-		dot.position = Vector2((isl[0] + 3200.0) / 6400.0 * 196.0 - r,
-			(isl[1] + 3200.0) / 6400.0 * 196.0 - r)
-		dot.size = Vector2(r * 2.0, r * 2.0)
-		dot.add_theme_stylebox_override("panel", _panel_style(Color(0.22, 0.62, 0.30, 0.95), int(r)))
-		panel.add_child(dot)
+	var map_img := Image.new()
+	if map_img.load_jpg_from_buffer(Marshalls.base64_to_raw(
+			FileAccess.get_file_as_string("res://assets/minimapa.b64").strip_edges())) == OK:
+		var map_rect := TextureRect.new()
+		map_rect.texture = ImageTexture.create_from_image(map_img)
+		map_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+		map_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+		map_rect.stretch_mode = TextureRect.STRETCH_SCALE
+		panel.add_child(map_rect)
 	for place in PLACES:
 		var marker := Panel.new()
-		marker.position = Vector2((place[1] + 3200.0) / 6400.0 * 196.0 - 3.0,
-			(place[2] + 3200.0) / 6400.0 * 196.0 - 3.0)
+		marker.position = Vector2((place[1] + 3200.0) / 6400.0 * 252.0 - 3.0,
+			(place[2] + 3200.0) / 6400.0 * 252.0 - 3.0)
 		marker.size = Vector2(7, 7)
 		marker.add_theme_stylebox_override("panel", _panel_style(Color(1.0, 0.82, 0.15), 4))
 		panel.add_child(marker)
@@ -1921,7 +1919,7 @@ func _build_minimap(root: Control) -> void:
 	minimap_marker.add_theme_color_override("font_color", Color(1.0, 0.25, 0.25))
 	minimap_marker.pivot_offset = Vector2(9, 13)
 	panel.add_child(minimap_marker)
-	hud_place = _hud_label(root, "", 24, Vector2(20, 268))
+	hud_place = _hud_label(root, "", 24, Vector2(20, 324))
 
 
 func _build_traffic() -> void:
@@ -2540,3 +2538,66 @@ func _apply_settings() -> void:
 	for node in get_children():
 		if node is DirectionalLight3D:
 			(node as DirectionalLight3D).shadow_enabled = bool(stats["shadows"])
+
+
+# ---------------------------------------------------------------- ruas reais (OpenStreetMap)
+func _build_real_roads() -> void:
+	# Malha viária real do Recife e região (dados OpenStreetMap),
+	# ajustada à escala do jogo e desenhada como uma malha única.
+	var text := FileAccess.get_file_as_string("res://assets/ruas-recife.txt")
+	if text.is_empty():
+		return
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var asphalt := Color(0.13, 0.13, 0.15)
+	var avenue := Color(0.17, 0.17, 0.19)
+	for line in text.split("\n"):
+		if line.length() < 8:
+			continue
+		var parts := line.split(" ")
+		var width := float(parts[0]) * 0.5
+		var pts: Array = []
+		for i in range(1, parts.size()):
+			var xy := parts[i].split(",")
+			if xy.size() == 2:
+				pts.append(Vector2(float(xy[0]), float(xy[1])))
+		for i in range(pts.size() - 1):
+			var a: Vector2 = pts[i]
+			var b: Vector2 = pts[i + 1]
+			var ha := terrain_height(a.x, a.y)
+			var hb := terrain_height(b.x, b.y)
+			if ha < 1.5 or hb < 1.5:
+				continue
+			var dir := (b - a).normalized()
+			var side := Vector2(-dir.y, dir.x) * width
+			var base := verts.size()
+			verts.append(Vector3(a.x - side.x, ha + 0.75, a.y - side.y))
+			verts.append(Vector3(a.x + side.x, ha + 0.75, a.y + side.y))
+			verts.append(Vector3(b.x - side.x, hb + 0.75, b.y - side.y))
+			verts.append(Vector3(b.x + side.x, hb + 0.75, b.y + side.y))
+			for k in range(4):
+				normals.append(Vector3.UP)
+				colors.append(avenue if width > 7.0 else asphalt)
+			indices.append_array([base, base + 1, base + 2, base + 1, base + 3, base + 2])
+	if verts.is_empty():
+		return
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.roughness = 0.95
+	mesh.surface_set_material(0, mat)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.name = "RuasReaisOSM"
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(mi)

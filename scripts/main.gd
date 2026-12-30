@@ -1,0 +1,1464 @@
+extends Node3D
+## Céu Livre 3D — jogo de avião de mundo aberto.
+## O mundo inteiro é gerado por código (terreno, mar, cidade, aeroporto),
+## o que mantém o repositório leve e facilita expandir o mapa depois.
+
+const WORLD_SIZE := 6400.0
+const TERRAIN_RES := 192
+## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
+## envie para o GitHub e o CI publica a Release com o APK novo.
+## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
+const APP_VERSION := "0.1.0"
+const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
+
+var noise := FastNoiseLite.new()
+var plane: Node3D
+var propeller: Node3D
+var camera: Camera3D
+var speed := 42.0
+var throttle := 0.55
+var crashed := false
+var camera_mode := 0 # 0 perseguição, 1 cabine, 2 cinematográfica
+var elapsed := 0.0
+var rings: Array = []
+var ring_index := 0
+var challenge_active := false
+var score := 0
+var clouds: Array = []
+var boats: Array = []
+var cars: Array = []
+var ai_planes: Array = []
+var balloons: Array = []
+var discovered := {}
+var turbines: Array = []
+var message_timer := 0.0
+
+# Entrada (toque / teclado / controle)
+var joy_value := Vector2.ZERO
+var joy_touch_id := -1
+var throttle_touch_id := -1
+
+# HUD
+var hud_speed: Label
+var hud_alt: Label
+var hud_heading: Label
+var hud_score: Label
+var hud_message: Label
+var throttle_bar: ProgressBar
+var joy_base: Panel
+var joy_knob: Panel
+var throttle_track: Panel
+var minimap_marker: Label
+var hud_place: Label
+var throttle_knob: Panel
+
+var screenshot_path := ""
+var screenshot_shot := 1
+var frame_count := 0
+
+# Atualização obrigatória (GitHub Releases)
+var update_required := false
+var update_version := ""
+var update_apk_url := ""
+var update_notes := ""
+var update_overlay: Control
+var update_status: Label
+var update_http: HTTPRequest
+var download_http: HTTPRequest
+
+
+func _ready() -> void:
+	noise.seed = 20261230
+	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
+	noise.frequency = 0.0016
+	noise.fractal_octaves = 4
+	_parse_args()
+	_build_environment()
+	_build_terrain()
+	_build_ocean()
+	_build_vegetation()
+	_build_city()
+	_build_airport()
+	_build_landmarks()
+	_build_traffic()
+	_build_clouds()
+	_build_rings()
+	_build_plane()
+	_build_hud()
+	_reset_plane()
+	if screenshot_path != "":
+		_setup_screenshot_pose()
+	else:
+		_start_update_check()
+		var timer := Timer.new()
+		timer.wait_time = 600.0
+		timer.autostart = true
+		timer.timeout.connect(_start_update_check)
+		add_child(timer)
+
+
+func _parse_args() -> void:
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--screenshot="):
+			screenshot_path = arg.trim_prefix("--screenshot=")
+		elif arg.begins_with("--shot="):
+			screenshot_shot = int(arg.trim_prefix("--shot="))
+
+
+# ---------------------------------------------------------------- terreno
+func terrain_height(x: float, z: float) -> float:
+	# Arquipélago: soma de ilhas (gaussianas) + ruído fractal.
+	var islands := [
+		[0.0, 0.0, 1500.0, 175.0],       # ilha principal
+		[-1750.0, -1200.0, 850.0, 130.0], # ilha do farol
+		[1850.0, -1000.0, 950.0, 145.0],  # ilha das turbinas
+		[-1500.0, 1350.0, 800.0, 95.0],   # ilha das palmeiras
+		[1750.0, 1500.0, 900.0, 110.0],   # baía azul
+		[200.0, -2100.0, 750.0, 85.0],
+	]
+	var h := -22.0
+	for isl in islands:
+		var dx: float = x - isl[0]
+		var dz: float = z - isl[1]
+		var d2: float = (dx * dx + dz * dz) / (isl[2] * isl[2])
+		h += isl[3] * exp(-d2 * 2.4)
+	var mask: float = clamp((h + 10.0) / 80.0, 0.0, 1.0)
+	h += noise.get_noise_2d(x, z) * 46.0 * mask
+	h += noise.get_noise_2d(x * 3.1 + 500.0, z * 3.1) * 7.0 * mask
+	# Platô da cidade costeira
+	h = _flatten(h, x, z, 700.0, 600.0, 570.0, 10.0)
+	# Platô do aeroporto (pista ao sul da ilha principal)
+	h = _flatten(h, x, z, -380.0, 980.0, 780.0, 8.0)
+	return h
+
+
+func _flatten(h: float, x: float, z: float, cx: float, cz: float, radius: float, target: float) -> float:
+	var d := Vector2(x - cx, z - cz).length()
+	var t: float = clamp(1.0 - (d - radius * 0.55) / (radius * 0.45), 0.0, 1.0)
+	t = t * t * (3.0 - 2.0 * t)
+	return lerpf(h, target, t)
+
+
+func _terrain_color(h: float, slope: float, x: float, z: float) -> Color:
+	var n := noise.get_noise_2d(x * 2.0 + 900.0, z * 2.0) * 0.06
+	if h < 1.2:
+		return Color(0.88, 0.73, 0.44).darkened(-n) # areia
+	if h < 4.0:
+		return Color(0.78, 0.66, 0.38).darkened(-n)
+	if slope > 0.55 or h > 132.0:
+		if h > 188.0:
+			return Color(0.96, 0.97, 0.99) # neve
+		return Color(0.45, 0.43, 0.42).darkened(-n) # rocha
+	if h > 62.0:
+		return Color(0.07, 0.33, 0.15).darkened(-n) # floresta densa
+	return Color(0.19, 0.47, 0.22).darkened(-n) # grama
+
+
+func _build_terrain() -> void:
+	var verts := PackedVector3Array()
+	var normals := PackedVector3Array()
+	var colors := PackedColorArray()
+	var indices := PackedInt32Array()
+	var half := WORLD_SIZE * 0.5
+	var step := WORLD_SIZE / float(TERRAIN_RES)
+	for iz in range(TERRAIN_RES + 1):
+		for ix in range(TERRAIN_RES + 1):
+			var x := -half + ix * step
+			var z := -half + iz * step
+			var h := terrain_height(x, z)
+			var e := 6.0
+			var hx := terrain_height(x + e, z) - terrain_height(x - e, z)
+			var hz := terrain_height(x, z + e) - terrain_height(x, z - e)
+			var normal := Vector3(-hx / (2.0 * e), 1.0, -hz / (2.0 * e)).normalized()
+			verts.append(Vector3(x, h, z))
+			normals.append(normal)
+			colors.append(_terrain_color(h, 1.0 - normal.y, x, z))
+	for iz in range(TERRAIN_RES):
+		for ix in range(TERRAIN_RES):
+			var a := iz * (TERRAIN_RES + 1) + ix
+			var b := a + 1
+			var c := a + TERRAIN_RES + 1
+			var d := c + 1
+			indices.append_array([a, b, c, b, d, c])
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = verts
+	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_INDEX] = indices
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var mat := StandardMaterial3D.new()
+	mat.vertex_color_use_as_albedo = true
+	mat.vertex_color_is_srgb = true
+	mat.roughness = 0.95
+	mesh.surface_set_material(0, mat)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.name = "Terreno"
+	add_child(mi)
+
+
+func _build_ocean() -> void:
+	var mesh := PlaneMesh.new()
+	mesh.size = Vector2(24000, 24000)
+	mesh.subdivide_width = 96
+	mesh.subdivide_depth = 96
+	var shader := Shader.new()
+	shader.code = """
+shader_type spatial;
+render_mode depth_draw_opaque, specular_schlick_ggx;
+uniform vec4 deep : source_color = vec4(0.0015, 0.051, 0.20, 0.95);
+uniform vec4 shallow : source_color = vec4(0.006, 0.26, 0.42, 0.92);
+varying vec3 world_pos;
+void vertex() {
+	world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	VERTEX.y += sin(world_pos.x * 0.045 + TIME * 1.4) * 0.35
+		+ cos(world_pos.z * 0.038 + TIME * 1.1) * 0.35;
+}
+void fragment() {
+	float fres = pow(1.0 - dot(NORMAL, VIEW), 2.0);
+	float sparkle = sin(world_pos.x * 0.16 + TIME * 1.6) * sin(world_pos.z * 0.13 - TIME * 1.3);
+	vec4 col = mix(deep, shallow, clamp(fres * 0.85 + sparkle * 0.05, 0.0, 1.0));
+	ALBEDO = col.rgb;
+	ROUGHNESS = 0.12;
+	SPECULAR = 0.85;
+}
+"""
+	var mat := ShaderMaterial.new()
+	mat.shader = shader
+	mesh.material = mat
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position.y = 0.0
+	mi.name = "Mar"
+	add_child(mi)
+
+
+func _build_environment() -> void:
+	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat.sky_top_color = Color(0.10, 0.38, 0.82).srgb_to_linear()
+	sky_mat.sky_horizon_color = Color(0.52, 0.74, 0.92).srgb_to_linear()
+	sky_mat.ground_bottom_color = Color(0.10, 0.30, 0.45).srgb_to_linear()
+	sky_mat.ground_horizon_color = Color(0.55, 0.75, 0.90).srgb_to_linear()
+	sky_mat.sun_angle_max = 18.0
+	sky_mat.sun_curve = 0.06
+	var sky := Sky.new()
+	sky.sky_material = sky_mat
+	var env := Environment.new()
+	env.background_mode = Environment.BG_SKY
+	env.sky = sky
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	env.ambient_light_energy = 0.5
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
+	env.fog_enabled = true
+	env.fog_light_color = Color(0.60, 0.75, 0.90).srgb_to_linear()
+	env.fog_density = 0.00010
+	env.tonemap_mode = Environment.TONE_MAPPER_ACES
+	env.glow_enabled = true
+	env.adjustment_enabled = true
+	env.adjustment_brightness = 0.94
+	env.adjustment_contrast = 1.10
+	env.adjustment_saturation = 1.14
+	var we := WorldEnvironment.new()
+	we.environment = env
+	add_child(we)
+
+	var sun := DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-48.0, -35.0, 0.0)
+	sun.light_energy = 1.05
+	sun.light_color = Color(1.0, 0.94, 0.84).srgb_to_linear()
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 900.0
+	sun.shadow_bias = 0.06
+	sun.shadow_normal_bias = 2.5
+	add_child(sun)
+
+
+# ---------------------------------------------------------------- helpers
+func _mat(color: Color, roughness := 0.8, metallic := 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color.srgb_to_linear()
+	m.roughness = roughness
+	m.metallic = metallic
+	return m
+
+
+func _emissive(color: Color, emission: Color, energy: float) -> StandardMaterial3D:
+	var m := _mat(color, 0.25)
+	m.emission_enabled = true
+	m.emission = emission.srgb_to_linear()
+	m.emission_energy_multiplier = energy
+	return m
+
+
+func _box(parent: Node3D, pos: Vector3, size: Vector3, mat: Material, rot := Vector3.ZERO) -> MeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = size
+	mesh.material = mat
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position = pos
+	mi.rotation = rot
+	parent.add_child(mi)
+	return mi
+
+
+func _cylinder(parent: Node3D, pos: Vector3, r_top: float, r_bottom: float, height: float, mat: Material, rot := Vector3.ZERO, segments := 20) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = r_top
+	mesh.bottom_radius = r_bottom
+	mesh.height = height
+	mesh.radial_segments = segments
+	mesh.material = mat
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position = pos
+	mi.rotation = rot
+	parent.add_child(mi)
+	return mi
+
+
+func _sphere(parent: Node3D, pos: Vector3, radius: float, mat: Material, scale := Vector3.ONE) -> MeshInstance3D:
+	var mesh := SphereMesh.new()
+	mesh.radius = radius
+	mesh.height = radius * 2.0
+	mesh.radial_segments = 24
+	mesh.rings = 16
+	mesh.material = mat
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.position = pos
+	mi.scale = scale
+	parent.add_child(mi)
+	return mi
+
+
+# ---------------------------------------------------------------- cenário
+func _build_vegetation() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 777
+	var spots: Array = []
+	var tries := 0
+	while spots.size() < 2400 and tries < 26000:
+		tries += 1
+		var x := rng.randf_range(-2950.0, 2950.0)
+		var z := rng.randf_range(-2950.0, 2950.0)
+		var h := terrain_height(x, z)
+		if h < 6.0 or h > 88.0:
+			continue
+		if Vector2(x - 700.0, z - 600.0).length() < 440.0:
+			continue # cidade
+		if Vector2(x + 380.0, z - 980.0).length() < 480.0:
+			continue # aeroporto
+		spots.append(Vector3(x, h, z))
+	var trunk_mesh := CylinderMesh.new()
+	trunk_mesh.top_radius = 0.35
+	trunk_mesh.bottom_radius = 0.5
+	trunk_mesh.height = 3.0
+	trunk_mesh.radial_segments = 6
+	trunk_mesh.material = _mat(Color(0.36, 0.24, 0.14))
+	var crown_mesh := CylinderMesh.new()
+	crown_mesh.top_radius = 0.1
+	crown_mesh.bottom_radius = 2.6
+	crown_mesh.height = 8.0
+	crown_mesh.radial_segments = 8
+	crown_mesh.material = _mat(Color(0.13, 0.45, 0.22))
+	var trunks := MultiMesh.new()
+	trunks.transform_format = MultiMesh.TRANSFORM_3D
+	trunks.mesh = trunk_mesh
+	trunks.instance_count = spots.size()
+	var crowns := MultiMesh.new()
+	crowns.transform_format = MultiMesh.TRANSFORM_3D
+	crowns.mesh = crown_mesh
+	crowns.instance_count = spots.size()
+	for i in spots.size():
+		var p: Vector3 = spots[i]
+		var s := rng.randf_range(0.8, 1.7)
+		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(Vector3.ONE * s)
+		trunks.set_instance_transform(i, Transform3D(basis, p + Vector3(0, 1.5 * s, 0)))
+		crowns.set_instance_transform(i, Transform3D(basis, p + Vector3(0, 6.2 * s, 0)))
+	var t_node := MultiMeshInstance3D.new()
+	t_node.multimesh = trunks
+	add_child(t_node)
+	var c_node := MultiMeshInstance3D.new()
+	c_node.multimesh = crowns
+	add_child(c_node)
+	# Rochas costeiras
+	var rock_mesh := SphereMesh.new()
+	rock_mesh.radius = 2.0
+	rock_mesh.height = 4.0
+	rock_mesh.radial_segments = 8
+	rock_mesh.rings = 6
+	rock_mesh.material = _mat(Color(0.48, 0.47, 0.46))
+	var rocks := MultiMesh.new()
+	rocks.transform_format = MultiMesh.TRANSFORM_3D
+	rocks.mesh = rock_mesh
+	rocks.instance_count = 260
+	var placed := 0
+	tries = 0
+	while placed < 260 and tries < 6000:
+		tries += 1
+		var x := rng.randf_range(-2950.0, 2950.0)
+		var z := rng.randf_range(-2950.0, 2950.0)
+		var h := terrain_height(x, z)
+		if h < -3.0 or h > 34.0:
+			continue
+		var basis := Basis(Vector3.UP, rng.randf() * TAU).scaled(
+			Vector3(rng.randf_range(0.7, 2.4), rng.randf_range(0.4, 1.0), rng.randf_range(0.7, 2.4)))
+		rocks.set_instance_transform(placed, Transform3D(basis, Vector3(x, h + 0.4, z)))
+		placed += 1
+	rocks.instance_count = placed
+	var r_node := MultiMeshInstance3D.new()
+	r_node.multimesh = rocks
+	add_child(r_node)
+
+
+func _facade_texture(base: Color, window: Color, seed_value: int) -> StandardMaterial3D:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var img := Image.create(96, 192, false, Image.FORMAT_RGB8)
+	img.fill(base)
+	for row in range(12):
+		for col in range(6):
+			var lit := rng.randf() < 0.28
+			var c := Color(1.0, 0.85, 0.45) if lit else window
+			img.fill_rect(Rect2i(6 + col * 15, 8 + row * 15, 9, 10), c)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_texture = ImageTexture.create_from_image(img)
+	mat.roughness = 0.55
+	mat.metallic = 0.15
+	return mat
+
+
+func _build_city() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4242
+	var city := Node3D.new()
+	city.name = "Cidade"
+	add_child(city)
+	var palettes := [
+		_facade_texture(Color(0.92, 0.90, 0.86), Color(0.16, 0.30, 0.45), 11),
+		_facade_texture(Color(0.75, 0.80, 0.86), Color(0.10, 0.24, 0.40), 22),
+		_facade_texture(Color(0.96, 0.82, 0.66), Color(0.20, 0.34, 0.48), 33),
+		_facade_texture(Color(0.62, 0.72, 0.80), Color(0.08, 0.20, 0.36), 44),
+	]
+	var roof_mat := _mat(Color(0.25, 0.27, 0.30))
+	var road_mat := _mat(Color(0.16, 0.16, 0.18), 0.95)
+	# Malha de ruas
+	for i in range(-5, 6):
+		_box(city, Vector3(700.0 + i * 74.0, 10.25, 600.0), Vector3(14, 0.5, 800), road_mat)
+		_box(city, Vector3(700.0, 10.25, 600.0 + i * 74.0), Vector3(800, 0.5, 14), road_mat)
+	for gx in range(-5, 6):
+		for gz in range(-5, 6):
+			if rng.randf() < 0.18:
+				continue # praça / lote vazio
+			var x := 700.0 + gx * 74.0 + rng.randf_range(-8.0, 8.0)
+			var z := 600.0 + gz * 74.0 + rng.randf_range(-8.0, 8.0)
+			var dist_center := Vector2(gx, gz).length()
+			var height := rng.randf_range(18.0, 52.0) + maxf(0.0, 95.0 - dist_center * 20.0) * rng.randf()
+			var w := rng.randf_range(24.0, 40.0)
+			var d := rng.randf_range(24.0, 40.0)
+			_box(city, Vector3(x, 10.0 + height * 0.5, z), Vector3(w, height, d),
+				palettes[rng.randi() % palettes.size()])
+			_box(city, Vector3(x, 10.0 + height + 1.0, z), Vector3(w + 2.0, 2.0, d + 2.0), roof_mat)
+	# Píer e marina
+	_box(city, Vector3(700.0, 3.0, 1080.0), Vector3(26, 3, 210), _mat(Color(0.55, 0.48, 0.40)))
+	for i in range(7):
+		var boat := Node3D.new()
+		var bx := 635.0 + i * 22.0
+		boat.position = Vector3(bx, 0.6, 1150.0 + (i % 3) * 26.0)
+		boat.rotation.y = rng.randf_range(-0.4, 0.4)
+		_box(boat, Vector3.ZERO, Vector3(5, 2.2, 13), _mat(Color(0.95, 0.95, 0.97), 0.4))
+		_cylinder(boat, Vector3(0, 6, 0), 0.14, 0.14, 11.0, _mat(Color(0.4, 0.4, 0.42)))
+		var sail := _box(boat, Vector3(0.1, 6.4, 1.8), Vector3(0.15, 8.5, 4.6),
+			_mat(Color(1, 1, 1), 0.6), Vector3(0, 0, 0.12))
+		sail.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(boat)
+		boats.append(boat)
+
+
+func _build_airport() -> void:
+	var ap := Node3D.new()
+	ap.name = "Aeroporto"
+	add_child(ap)
+	var cx := -380.0
+	var cz := 980.0
+	var ground := 8.0
+	# Pista (orientada norte-sul)
+	_box(ap, Vector3(cx, ground + 0.3, cz), Vector3(48, 0.6, 730), _mat(Color(0.13, 0.13, 0.15), 0.95))
+	for i in range(18):
+		_box(ap, Vector3(cx, ground + 0.68, cz - 330.0 + i * 39.0), Vector3(1.6, 0.12, 18),
+			_mat(Color(1, 1, 1), 0.7))
+	for side in [-1.0, 1.0]:
+		_box(ap, Vector3(cx + side * 20.0, ground + 0.68, cz), Vector3(1.4, 0.12, 710),
+			_mat(Color(1, 1, 1), 0.7))
+		for i in range(16):
+			_sphere(ap, Vector3(cx + side * 26.0, ground + 1.6, cz - 350.0 + i * 47.0), 0.7,
+				_emissive(Color(1.0, 0.85, 0.3), Color(1.0, 0.8, 0.25), 1.6))
+	# Terminal e hangares
+	_box(ap, Vector3(cx - 95.0, ground + 11.0, cz - 60.0), Vector3(70, 22, 120),
+		_facade_texture(Color(0.88, 0.90, 0.92), Color(0.14, 0.34, 0.52), 55))
+	_box(ap, Vector3(cx - 95.0, ground + 23.0, cz - 60.0), Vector3(76, 2.5, 126), _mat(Color(0.20, 0.45, 0.70), 0.5))
+	for i in range(3):
+		var hz := cz + 90.0 + i * 95.0
+		_box(ap, Vector3(cx - 100.0, ground + 9.0, hz), Vector3(56, 18, 70), _mat(Color(0.72, 0.75, 0.78), 0.6, 0.3))
+		var roof := CylinderMesh.new()
+		roof.top_radius = 28.0
+		roof.bottom_radius = 28.0
+		roof.height = 70.0
+		roof.radial_segments = 18
+		roof.material = _mat(Color(0.85, 0.30, 0.28), 0.55)
+		var roof_mi := MeshInstance3D.new()
+		roof_mi.mesh = roof
+		roof_mi.position = Vector3(cx - 100.0, ground + 18.0, hz)
+		roof_mi.rotation_degrees = Vector3(90, 0, 0)
+		roof_mi.scale = Vector3(1, 1, 0.42)
+		ap.add_child(roof_mi)
+	# Torre de controle
+	_cylinder(ap, Vector3(cx + 85.0, ground + 22.0, cz - 130.0), 5.0, 7.0, 44.0, _mat(Color(0.92, 0.92, 0.94), 0.6))
+	_cylinder(ap, Vector3(cx + 85.0, ground + 48.0, cz - 130.0), 11.0, 9.0, 9.0,
+		_mat(Color(0.10, 0.28, 0.44), 0.15, 0.6))
+	_cylinder(ap, Vector3(cx + 85.0, ground + 53.5, cz - 130.0), 12.5, 12.5, 2.0, _mat(Color(0.85, 0.30, 0.28), 0.5))
+	# Biruta
+	_cylinder(ap, Vector3(cx + 60.0, ground + 6.0, cz + 160.0), 0.25, 0.25, 12.0, _mat(Color(0.9, 0.9, 0.9)))
+	_cylinder(ap, Vector3(cx + 64.5, ground + 11.5, cz + 160.0), 0.5, 1.6, 9.0,
+		_mat(Color(1.0, 0.5, 0.1), 0.7), Vector3(0, 0, deg_to_rad(96.0)))
+
+
+func _build_landmarks() -> void:
+	# Farol na ilha noroeste
+	var lh := Node3D.new()
+	var lx := -1750.0
+	var lz := -1200.0
+	var ly := terrain_height(lx, lz)
+	lh.position = Vector3(lx, ly, lz)
+	add_child(lh)
+	for i in range(5):
+		var c := Color(0.92, 0.25, 0.22) if i % 2 == 0 else Color(0.97, 0.97, 0.97)
+		_cylinder(lh, Vector3(0, 7.0 + i * 13.0, 0), 6.5 - i * 0.55, 7.2 - i * 0.55, 13.0, _mat(c, 0.6))
+	_cylinder(lh, Vector3(0, 76.0, 0), 5.5, 5.5, 8.0, _mat(Color(0.15, 0.3, 0.45), 0.2, 0.4))
+	_cylinder(lh, Vector3(0, 83.0, 0), 0.5, 7.0, 6.0, _mat(Color(0.2, 0.2, 0.24), 0.6))
+	_sphere(lh, Vector3(0, 76.0, 0), 3.2, _emissive(Color(1.0, 0.9, 0.4), Color(1.0, 0.85, 0.3), 2.2))
+	# Turbinas eólicas na ilha nordeste
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 99
+	for i in range(6):
+		var tx := 1850.0 + rng.randf_range(-340.0, 340.0)
+		var tz := -1000.0 + rng.randf_range(-340.0, 340.0)
+		var ty := terrain_height(tx, tz)
+		if ty < 8.0:
+			continue
+		var turbine := Node3D.new()
+		turbine.position = Vector3(tx, ty, tz)
+		turbine.rotation.y = rng.randf() * TAU
+		add_child(turbine)
+		_cylinder(turbine, Vector3(0, 30, 0), 1.4, 2.4, 60.0, _mat(Color(0.95, 0.96, 0.97), 0.45))
+		var hub := Node3D.new()
+		hub.position = Vector3(0, 60, -2.5)
+		turbine.add_child(hub)
+		for b in range(3):
+			var blade := _box(hub, Vector3(0, 13, 0), Vector3(1.7, 26, 0.35), _mat(Color(0.97, 0.97, 0.98), 0.4))
+			var pivot := Node3D.new()
+			pivot.rotation.z = b * TAU / 3.0
+			hub.add_child(pivot)
+			hub.remove_child(blade)
+			pivot.add_child(blade)
+		turbines.append(hub)
+	# Ponte ligando a ilha principal à ilha das turbinas
+	var bridge := Node3D.new()
+	add_child(bridge)
+	var a := Vector3(1080.0, 30.0, -580.0)
+	var b := Vector3(1520.0, 30.0, -820.0)
+	var mid := (a + b) * 0.5
+	var length := a.distance_to(b)
+	var deck := _box(bridge, mid, Vector3(16, 2.5, length), _mat(Color(0.35, 0.37, 0.40), 0.8))
+	deck.look_at_from_position(mid, b, Vector3.UP)
+	for t in [0.12, 0.38, 0.62, 0.88]:
+		var p := a.lerp(b, t)
+		_cylinder(bridge, Vector3(p.x, 8.0, p.z), 3.0, 3.6, 36.0, _mat(Color(0.62, 0.64, 0.66), 0.8))
+
+
+func _build_clouds() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31337
+	var cloud_mat := StandardMaterial3D.new()
+	cloud_mat.albedo_color = Color(0.97, 0.98, 1.0, 0.62).srgb_to_linear()
+	cloud_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cloud_mat.roughness = 1.0
+	for i in range(64):
+		var cloud := Node3D.new()
+		cloud.position = Vector3(rng.randf_range(-3100.0, 3100.0),
+			rng.randf_range(280.0, 520.0), rng.randf_range(-3100.0, 3100.0))
+		var puffs := rng.randi_range(3, 6)
+		for j in range(puffs):
+			var r := rng.randf_range(16.0, 38.0)
+			var puff := _sphere(cloud, Vector3(j * r * 0.95 - puffs * r * 0.45,
+				rng.randf_range(-4.0, 5.0), rng.randf_range(-12.0, 12.0)), r, cloud_mat,
+				Vector3(1.35, 0.48, 1.0))
+			puff.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(cloud)
+		clouds.append(cloud)
+
+
+func _build_rings() -> void:
+	var points := [
+		Vector3(-380, 110, 480), Vector3(80, 170, 80), Vector3(580, 190, 420),
+		Vector3(1020, 160, 40), Vector3(1420, 220, -560), Vector3(820, 270, -1020),
+		Vector3(80, 250, -1180), Vector3(-840, 210, -940), Vector3(-1460, 260, -700),
+		Vector3(-1020, 190, 160), Vector3(-560, 140, 700),
+	]
+	for i in points.size():
+		var mesh := TorusMesh.new()
+		mesh.inner_radius = 15.0
+		mesh.outer_radius = 18.5
+		mesh.rings = 40
+		mesh.ring_segments = 12
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = Color(1.0, 0.78, 0.15).srgb_to_linear()
+		mat.metallic = 0.65
+		mat.roughness = 0.25
+		mat.emission_enabled = true
+		mat.emission = Color(1.0, 0.65, 0.1).srgb_to_linear()
+		mat.emission_energy_multiplier = 0.7
+		mesh.material = mat
+		var ring := MeshInstance3D.new()
+		ring.mesh = mesh
+		ring.position = points[i]
+		var next_p: Vector3 = points[(i + 1) % points.size()]
+		ring.look_at_from_position(points[i], next_p, Vector3.UP)
+		ring.visible = false
+		add_child(ring)
+		rings.append(ring)
+	_update_ring_highlight()
+
+
+func _update_ring_highlight() -> void:
+	for i in rings.size():
+		var ring: MeshInstance3D = rings[i]
+		var mat: StandardMaterial3D = ring.mesh.material
+		if i == ring_index:
+			mat.albedo_color = Color(1.0, 0.82, 0.12).srgb_to_linear()
+			mat.emission_energy_multiplier = 1.8
+			ring.scale = Vector3.ONE
+		elif i < ring_index:
+			mat.albedo_color = Color(0.35, 0.9, 0.45).srgb_to_linear()
+			mat.emission = Color(0.2, 0.8, 0.3).srgb_to_linear()
+			mat.emission_energy_multiplier = 0.5
+			ring.scale = Vector3.ONE * 0.92
+		else:
+			mat.albedo_color = Color(0.95, 0.75, 0.35, 0.75).srgb_to_linear()
+			mat.emission_energy_multiplier = 0.25
+			ring.scale = Vector3.ONE * 0.96
+
+
+# ---------------------------------------------------------------- avião
+func _build_plane() -> void:
+	plane = Node3D.new()
+	plane.name = "Aviao"
+	plane.scale = Vector3.ONE * 0.85
+	add_child(plane)
+	var white := _mat(Color(0.97, 0.97, 0.98), 0.32, 0.08)
+	var red := _mat(Color(0.88, 0.16, 0.20), 0.35, 0.08)
+	var dark := _mat(Color(0.10, 0.12, 0.16), 0.45, 0.35)
+	var glass := _mat(Color(0.08, 0.26, 0.46), 0.08, 0.75)
+	# Fuselagem (frente = -Z)
+	var fuselage := CapsuleMesh.new()
+	fuselage.radius = 1.05
+	fuselage.height = 8.6
+	fuselage.radial_segments = 24
+	fuselage.rings = 12
+	fuselage.material = white
+	var fus := MeshInstance3D.new()
+	fus.mesh = fuselage
+	fus.rotation_degrees = Vector3(90, 0, 0)
+	fus.scale = Vector3(1, 1, 1)
+	plane.add_child(fus)
+	# Capô do motor e faixa vermelha
+	_cylinder(plane, Vector3(0, 0, -3.55), 1.02, 0.82, 1.7, red, Vector3(deg_to_rad(90), 0, 0), 24)
+	_cylinder(plane, Vector3(0, -0.18, 0.4), 1.07, 1.07, 5.6, red, Vector3(deg_to_rad(90), 0, 0), 24).scale = Vector3(1, 0.32, 1)
+	# Cabine envidraçada
+	_sphere(plane, Vector3(0, 0.72, -0.7), 0.92, glass, Vector3(0.92, 0.72, 1.75))
+	_box(plane, Vector3(0, 0.98, 0.85), Vector3(1.25, 0.5, 1.7), white, Vector3(deg_to_rad(-9), 0, 0))
+	# Asa principal (leve enflechamento) e pontas vermelhas
+	for side in [-1.0, 1.0]:
+		_box(plane, Vector3(side * 3.6, 0.28, -0.55), Vector3(7.2, 0.22, 1.9), white,
+			Vector3(0, side * deg_to_rad(-5.0), side * deg_to_rad(3.5)))
+		_box(plane, Vector3(side * 7.05, 0.55, -0.22), Vector3(0.35, 1.15, 1.55), red,
+			Vector3(0, side * deg_to_rad(-5.0), side * deg_to_rad(-12.0)))
+		_box(plane, Vector3(side * 5.6, 0.42, -0.38), Vector3(2.2, 0.26, 1.92), red,
+			Vector3(0, side * deg_to_rad(-5.0), side * deg_to_rad(3.5)))
+	# Cauda
+	_box(plane, Vector3(0, 1.25, 3.85), Vector3(0.24, 2.5, 1.9), red, Vector3(deg_to_rad(-14), 0, 0))
+	_box(plane, Vector3(0, 1.55, 4.15), Vector3(0.28, 1.1, 1.1), white, Vector3(deg_to_rad(-14), 0, 0))
+	for side in [-1.0, 1.0]:
+		_box(plane, Vector3(side * 1.85, 0.42, 3.95), Vector3(3.7, 0.18, 1.25), white,
+			Vector3(0, side * deg_to_rad(6.0), side * deg_to_rad(2.0)))
+	# Hélice
+	propeller = Node3D.new()
+	propeller.position = Vector3(0, 0, -4.55)
+	plane.add_child(propeller)
+	_cylinder(propeller, Vector3(0, 0, -0.25), 0.08, 0.42, 0.9, red, Vector3(deg_to_rad(-90), 0, 0), 16)
+	for i in range(3):
+		var pivot := Node3D.new()
+		pivot.rotation.z = i * TAU / 3.0
+		propeller.add_child(pivot)
+		_box(pivot, Vector3(0, 1.55, 0), Vector3(0.34, 2.9, 0.10), dark, Vector3(0, deg_to_rad(18), 0))
+		_box(pivot, Vector3(0, 2.88, 0), Vector3(0.36, 0.34, 0.11), _mat(Color(1.0, 0.82, 0.15), 0.4))
+	# Trem de pouso
+	for side in [-1.0, 1.0]:
+		_cylinder(plane, Vector3(side * 1.25, -1.25, -1.5), 0.09, 0.09, 1.5, dark, Vector3(0, 0, side * deg_to_rad(16)))
+		_cylinder(plane, Vector3(side * 1.55, -1.95, -1.5), 0.52, 0.52, 0.34, dark, Vector3(0, 0, deg_to_rad(90)), 20)
+		_cylinder(plane, Vector3(side * 1.55, -1.95, -1.5), 0.24, 0.24, 0.38, _mat(Color(0.8, 0.8, 0.82), 0.3, 0.6), Vector3(0, 0, deg_to_rad(90)), 16)
+	_cylinder(plane, Vector3(0, -1.55, 3.6), 0.34, 0.34, 0.26, dark, Vector3(0, 0, deg_to_rad(90)), 16)
+	# Luzes de navegação
+	_sphere(plane, Vector3(-7.2, 0.5, -0.2), 0.18, _emissive(Color(1, 0.15, 0.15), Color(1, 0.1, 0.1), 2.0))
+	_sphere(plane, Vector3(7.2, 0.5, -0.2), 0.18, _emissive(Color(0.15, 1, 0.35), Color(0.1, 1, 0.3), 2.0))
+	# Câmera
+	camera = Camera3D.new()
+	camera.fov = 68.0
+	camera.near = 1.0
+	camera.far = 9000.0
+	add_child(camera)
+	# Som do motor gerado por código (altura varia com o acelerador)
+	var player := AudioStreamPlayer.new()
+	player.stream = _make_engine_sound()
+	player.volume_db = -16.0
+	player.name = "Motor"
+	add_child(player)
+	player.play()
+
+
+func _reset_plane() -> void:
+	yaw_angle = 0.0
+	pitch_angle = 0.0
+	roll_angle = 0.0
+	plane.global_transform = Transform3D(Basis.IDENTITY, Vector3(-380, 78, 1360))
+	speed = 46.0
+	throttle = 0.55
+	crashed = false
+	_show_message("Voo livre: explore o arquipélago!")
+	_update_camera(1.0)
+
+
+# ---------------------------------------------------------------- HUD
+func _panel_style(color: Color, radius := 18) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = color
+	s.corner_radius_top_left = radius
+	s.corner_radius_top_right = radius
+	s.corner_radius_bottom_left = radius
+	s.corner_radius_bottom_right = radius
+	s.content_margin_left = 16
+	s.content_margin_right = 16
+	s.content_margin_top = 10
+	s.content_margin_bottom = 10
+	return s
+
+
+func _hud_label(parent: Control, text: String, size: int, pos: Vector2, align := HORIZONTAL_ALIGNMENT_LEFT) -> Label:
+	var label := Label.new()
+	label.text = text
+	label.add_theme_font_size_override("font_size", size)
+	label.add_theme_color_override("font_color", Color.WHITE)
+	label.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.55))
+	label.add_theme_constant_override("shadow_offset_x", 2)
+	label.add_theme_constant_override("shadow_offset_y", 2)
+	label.position = pos
+	label.horizontal_alignment = align
+	parent.add_child(label)
+	return label
+
+
+func _build_hud() -> void:
+	var layer := CanvasLayer.new()
+	layer.name = "HUDLayer"
+	add_child(layer)
+	var root := Control.new()
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(root)
+	# Barra superior
+	var top := Panel.new()
+	top.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	top.position = Vector2(-330, 14)
+	top.size = Vector2(660, 64)
+	top.add_theme_stylebox_override("panel", _panel_style(Color(0.04, 0.12, 0.22, 0.62)))
+	root.add_child(top)
+	hud_speed = _hud_label(top, "0 km/h", 30, Vector2(22, 12))
+	hud_alt = _hud_label(top, "0 m", 30, Vector2(225, 12))
+	hud_heading = _hud_label(top, "N 0°", 30, Vector2(405, 12))
+	hud_score = _hud_label(root, "★ 0   Exploração livre", 24, Vector2(24, 20))
+	hud_message = _hud_label(root, "", 34, Vector2(0, 96), HORIZONTAL_ALIGNMENT_CENTER)
+	hud_message.set_anchors_preset(Control.PRESET_TOP_WIDE)
+	hud_message.offset_left = 0
+	hud_message.offset_right = 0
+	hud_message.offset_top = 92
+	hud_message.offset_bottom = 142
+	# Mira central
+	var cross := _hud_label(root, "+", 36, Vector2(-12, -26), HORIZONTAL_ALIGNMENT_CENTER)
+	cross.set_anchors_preset(Control.PRESET_CENTER)
+	cross.modulate = Color(1, 1, 1, 0.75)
+	# Joystick (esquerda)
+	joy_base = Panel.new()
+	joy_base.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
+	joy_base.position = Vector2(46, -226)
+	joy_base.size = Vector2(180, 180)
+	joy_base.add_theme_stylebox_override("panel", _panel_style(Color(0.04, 0.12, 0.22, 0.42), 90))
+	root.add_child(joy_base)
+	joy_knob = Panel.new()
+	joy_knob.size = Vector2(76, 76)
+	joy_knob.add_theme_stylebox_override("panel", _panel_style(Color(1, 1, 1, 0.78), 38))
+	joy_base.add_child(joy_knob)
+	joy_knob.position = Vector2(52, 52)
+	_hud_label(joy_base, "VOO", 22, Vector2(64, -38))
+	# Acelerador (direita)
+	throttle_track = Panel.new()
+	throttle_track.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+	throttle_track.position = Vector2(-126, -330)
+	throttle_track.size = Vector2(72, 300)
+	throttle_track.add_theme_stylebox_override("panel", _panel_style(Color(0.04, 0.12, 0.22, 0.42), 36))
+	root.add_child(throttle_track)
+	throttle_knob = Panel.new()
+	throttle_knob.size = Vector2(72, 56)
+	throttle_knob.add_theme_stylebox_override("panel", _panel_style(Color(0.90, 0.20, 0.22, 0.88), 28))
+	throttle_track.add_child(throttle_knob)
+	_hud_label(throttle_track, "MOTOR", 22, Vector2(-4, -38))
+	throttle_bar = ProgressBar.new()
+	throttle_bar.min_value = 0
+	throttle_bar.max_value = 100
+	throttle_bar.show_percentage = false
+	throttle_bar.visible = false
+	root.add_child(throttle_bar)
+	_build_minimap(root)
+	# Botões
+	_make_button(root, "CÂMERA", Vector2(-250, 18), true, func() -> void:
+		camera_mode = (camera_mode + 1) % 3
+		_show_message(["Câmera de perseguição", "Câmera da cabine", "Câmera cinematográfica"][camera_mode]))
+	_make_button(root, "REINICIAR", Vector2(-250, 86), true, func() -> void: _reset_plane())
+	_make_button(root, "DESAFIO", Vector2(-250, 154), true, func() -> void:
+		challenge_active = not challenge_active
+		ring_index = 0
+		for ring in rings:
+			ring.visible = challenge_active
+		_update_ring_highlight()
+		_show_message("Desafio dos anéis: siga o anel dourado!" if challenge_active else "Voo livre: explore o arquipélago!"))
+
+
+func _make_button(parent: Control, text: String, pos: Vector2, right: bool, action: Callable) -> void:
+	var button := Button.new()
+	button.text = text
+	button.custom_minimum_size = Vector2(196, 56)
+	button.add_theme_font_size_override("font_size", 24)
+	button.add_theme_stylebox_override("normal", _panel_style(Color(0.04, 0.12, 0.22, 0.62), 16))
+	button.add_theme_stylebox_override("pressed", _panel_style(Color(0.88, 0.20, 0.22, 0.85), 16))
+	if right:
+		button.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	button.position = pos
+	button.pressed.connect(action)
+	parent.add_child(button)
+
+
+func _show_message(text: String) -> void:
+	if hud_message:
+		hud_message.text = text
+		hud_message.modulate = Color.WHITE
+	message_timer = 3.2
+
+
+# ---------------------------------------------------------------- voo
+var yaw_angle := 0.0
+var pitch_angle := 0.0
+var roll_angle := 0.0
+var crash_timer := 0.0
+var key_c_was := false
+var downloading_update := false
+
+
+func _plane_basis() -> Basis:
+	return Basis(Vector3.UP, yaw_angle) * Basis(Vector3.RIGHT, pitch_angle) * Basis(Vector3(0, 0, 1), -roll_angle)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if update_required:
+		return
+	var view := get_viewport().get_visible_rect().size
+	if event is InputEventScreenTouch:
+		var touch := event as InputEventScreenTouch
+		var joy_center := Vector2(136, view.y - 136)
+		if touch.pressed:
+			if touch.position.distance_to(joy_center) < 125.0 and joy_touch_id == -1:
+				joy_touch_id = touch.index
+				_update_joystick(touch.position, joy_center)
+			elif touch.position.x > view.x - 165.0 and touch.position.y > view.y - 360.0 and throttle_touch_id == -1:
+				throttle_touch_id = touch.index
+				_update_throttle_touch(touch.position, view)
+		else:
+			if touch.index == joy_touch_id:
+				joy_touch_id = -1
+				joy_value = Vector2.ZERO
+			if touch.index == throttle_touch_id:
+				throttle_touch_id = -1
+	elif event is InputEventScreenDrag:
+		var drag := event as InputEventScreenDrag
+		if drag.index == joy_touch_id:
+			_update_joystick(drag.position, Vector2(136, view.y - 136))
+		elif drag.index == throttle_touch_id:
+			_update_throttle_touch(drag.position, view)
+
+
+func _update_joystick(pos: Vector2, center: Vector2) -> void:
+	var offset := (pos - center) / 62.0
+	if offset.length() > 1.0:
+		offset = offset.normalized()
+	joy_value = offset
+
+
+func _update_throttle_touch(pos: Vector2, view: Vector2) -> void:
+	throttle = clampf(1.0 - (pos.y - (view.y - 330.0)) / 300.0, 0.0, 1.0)
+
+
+func _process(delta: float) -> void:
+	elapsed += delta
+	frame_count += 1
+	_animate_ambient(delta)
+	if screenshot_path != "":
+		if frame_count == 30:
+			_capture_screenshot()
+		return
+	if downloading_update and download_http:
+		var total := download_http.get_body_size()
+		var got := download_http.get_downloaded_bytes()
+		if total > 0 and update_status:
+			update_status.text = "Baixando atualização… %d%%" % int(got * 100.0 / total)
+	if update_required:
+		return
+	if message_timer > 0.0:
+		message_timer -= delta
+		if hud_message and message_timer < 0.6:
+			hud_message.modulate.a = maxf(message_timer / 0.6, 0.0)
+	if crashed:
+		crash_timer -= delta
+		if crash_timer <= 0.0:
+			_reset_plane()
+		_update_camera(delta)
+		return
+	# Entradas
+	var pitch_input := -joy_value.y
+	var roll_input := joy_value.x
+	if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+		pitch_input += 1.0
+	if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+		pitch_input -= 1.0
+	if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+		roll_input -= 1.0
+	if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+		roll_input += 1.0
+	pitch_input = clampf(pitch_input + -Input.get_joy_axis(0, JOY_AXIS_LEFT_Y), -1.0, 1.0)
+	roll_input = clampf(roll_input + Input.get_joy_axis(0, JOY_AXIS_LEFT_X), -1.0, 1.0)
+	if Input.is_key_pressed(KEY_SHIFT):
+		throttle = clampf(throttle + delta * 0.55, 0.0, 1.0)
+	if Input.is_key_pressed(KEY_CTRL):
+		throttle = clampf(throttle - delta * 0.55, 0.0, 1.0)
+	if Input.is_key_pressed(KEY_SPACE):
+		throttle = clampf(throttle - delta * 1.4, 0.0, 1.0)
+	var key_c := Input.is_key_pressed(KEY_C)
+	if key_c and not key_c_was:
+		camera_mode = (camera_mode + 1) % 3
+	key_c_was = key_c
+	if Input.is_key_pressed(KEY_R):
+		_reset_plane()
+		return
+	# Modelo de voo arcade
+	pitch_angle = clampf(pitch_angle + pitch_input * 1.05 * delta, -1.05, 1.05)
+	if absf(pitch_input) < 0.05:
+		pitch_angle = lerpf(pitch_angle, 0.0, 1.0 - exp(-0.55 * delta))
+	if absf(roll_input) > 0.05:
+		roll_angle = clampf(roll_angle + roll_input * 2.1 * delta, -1.25, 1.25)
+	else:
+		roll_angle = lerpf(roll_angle, 0.0, 1.0 - exp(-1.7 * delta))
+	yaw_angle -= sin(roll_angle) * 0.62 * delta * clampf(46.0 / maxf(speed, 18.0), 0.55, 1.5)
+	var target_speed := 16.0 + throttle * 76.0
+	speed = lerpf(speed, target_speed, 1.0 - exp(-0.45 * delta))
+	speed = clampf(speed - sin(pitch_angle) * 20.0 * delta, 11.0, 108.0)
+	if speed < 24.0 and pitch_angle > 0.25:
+		pitch_angle -= 0.8 * delta # estol: o nariz cai
+	var basis := _plane_basis()
+	plane.global_transform = Transform3D(basis, plane.global_position)
+	var velocity := -basis.z * speed
+	if speed < 27.0:
+		velocity.y -= (27.0 - speed) * 0.32
+	plane.global_position += velocity * delta
+	# Limites do mundo e teto
+	var horizontal := Vector2(plane.global_position.x, plane.global_position.z)
+	if horizontal.length() > 3650.0:
+		var desired := atan2(horizontal.x, horizontal.y)
+		yaw_angle = lerp_angle(yaw_angle, desired, 1.0 - exp(-0.8 * delta))
+		_show_message("Voltando para o arquipélago…")
+	if plane.global_position.y > 900.0:
+		plane.global_position.y = 900.0
+		pitch_angle = minf(pitch_angle, 0.0)
+	# Colisão com terreno/mar
+	var ground := maxf(terrain_height(plane.global_position.x, plane.global_position.z), 0.0)
+	if plane.global_position.y < ground + 2.3:
+		crashed = true
+		crash_timer = 1.6
+		_show_message("Você caiu! Reiniciando o voo…")
+	propeller.rotation.z -= (10.0 + throttle * 65.0) * delta
+	_check_ring()
+	_update_camera(delta)
+	_update_hud()
+	var motor := get_node_or_null("Motor") as AudioStreamPlayer
+	if motor:
+		motor.pitch_scale = 0.72 + throttle * 0.75
+
+
+func _animate_ambient(delta: float) -> void:
+	for cloud in clouds:
+		cloud.position.x += delta * 3.2
+		if cloud.position.x > 3300.0:
+			cloud.position.x = -3300.0
+	for i in boats.size():
+		boats[i].position.y = 0.6 + sin(elapsed * 1.3 + i * 1.7) * 0.28
+		boats[i].rotation.z = sin(elapsed * 0.9 + i) * 0.045
+	for hub in turbines:
+		hub.rotation.z += delta * 1.5
+	for car in cars:
+		var node: Node3D = car[0]
+		if car[1] == 0:
+			node.position.x += car[3] * delta
+			if node.position.x > 1080.0:
+				node.position.x = 320.0
+			if node.position.x < 320.0:
+				node.position.x = 1080.0
+		else:
+			node.position.z += car[3] * delta
+			if node.position.z > 980.0:
+				node.position.z = 220.0
+			if node.position.z < 220.0:
+				node.position.z = 980.0
+	for ai in ai_planes:
+		var node2: Node3D = ai[0]
+		var angle: float = ai[4] + elapsed * ai[5]
+		var center: Vector3 = ai[1]
+		var radius: float = ai[2]
+		node2.position = center + Vector3(cos(angle) * radius, sin(elapsed * 0.5 + ai[4]) * 6.0, sin(angle) * radius)
+		var ahead := center + Vector3(cos(angle + 0.05 * signf(ai[5])) * radius, 0, sin(angle + 0.05 * signf(ai[5])) * radius)
+		ahead.y = node2.position.y
+		node2.look_at(ahead, Vector3.UP)
+		node2.rotate_object_local(Vector3(0, 0, 1), -0.35 * signf(ai[5]))
+	for i in balloons.size():
+		var balloon: Node3D = balloons[i]
+		balloon.position.y += sin(elapsed * 0.4 + i * 2.1) * delta * 2.2
+		balloon.position.x += delta * 2.6
+		if balloon.position.x > 3200.0:
+			balloon.position.x = -3200.0
+	if ring_index < rings.size():
+		var ring: MeshInstance3D = rings[ring_index]
+		var pulse := 1.0 + sin(elapsed * 4.0) * 0.045
+		ring.scale = Vector3.ONE * pulse
+
+
+func _check_ring() -> void:
+	if not challenge_active or ring_index >= rings.size():
+		return
+	var ring: MeshInstance3D = rings[ring_index]
+	if plane.global_position.distance_to(ring.global_position) < 19.0:
+		ring_index += 1
+		score += 100
+		if ring_index >= rings.size():
+			_show_message("Circuito completo! ★ %d — voo livre liberado" % score)
+		else:
+			_show_message("Anel %d de %d! ★ %d" % [ring_index, rings.size(), score])
+		_update_ring_highlight()
+
+
+func _update_camera(delta: float) -> void:
+	plane.visible = camera_mode != 1
+	var basis := _plane_basis()
+	if camera_mode == 1:
+		camera.global_position = plane.global_position + basis * Vector3(0, 1.25, -1.1)
+		camera.look_at(camera.global_position - basis.z * 60.0 + Vector3(0, 1.0, 0), basis.y)
+		camera.fov = 72.0
+	elif camera_mode == 2:
+		var angle := elapsed * 0.22
+		var offset := Vector3(sin(angle) * 30.0, 9.0, cos(angle) * 30.0)
+		camera.global_position = camera.global_position.lerp(
+			plane.global_position + offset, 1.0 - exp(-3.0 * delta))
+		camera.look_at(plane.global_position, Vector3.UP)
+		camera.fov = 58.0
+	else:
+		var desired := plane.global_position + basis * Vector3(0, 4.4, 16.5)
+		if delta >= 1.0:
+			camera.global_position = desired
+		else:
+			camera.global_position = camera.global_position.lerp(desired, 1.0 - exp(-4.5 * delta))
+		var look := plane.global_position + basis * Vector3(0, 1.4, -22.0)
+		if camera.global_position.distance_to(look) > 0.5:
+			camera.look_at(look, Vector3.UP)
+		camera.fov = lerpf(camera.fov, 64.0 + speed * 0.13, 1.0 - exp(-2.0 * delta))
+
+
+func _update_hud() -> void:
+	hud_speed.text = "%d km/h" % int(speed * 3.6)
+	hud_alt.text = "%d m" % int(maxf(plane.global_position.y, 0.0))
+	var heading := int(fposmod(rad_to_deg(-yaw_angle), 360.0))
+	var points := ["N", "NE", "L", "SE", "S", "SO", "O", "NO"]
+	hud_heading.text = "%s %d°" % [points[int(round(heading / 45.0)) % 8], heading]
+	if challenge_active:
+		hud_score.text = "★ %d   Anel %d/%d" % [score, mini(ring_index + 1, rings.size()), rings.size()]
+	else:
+		hud_score.text = "★ %d   Exploração livre" % score
+	if minimap_marker:
+		var mx := (plane.global_position.x + 3200.0) / 6400.0 * 196.0
+		var my := (plane.global_position.z + 3200.0) / 6400.0 * 196.0
+		minimap_marker.position = Vector2(mx - 9.0, my - 13.0)
+		minimap_marker.rotation = -yaw_angle
+	_update_place()
+	joy_knob.position = Vector2(52, 52) + joy_value * 50.0
+	throttle_knob.position = Vector2(0, (1.0 - throttle) * 244.0)
+
+
+# ---------------------------------------------------------------- prints
+func _setup_screenshot_pose() -> void:
+	var poses := {
+		1: [Vector3(-380, 92, 860), 0.0, 0.04, -0.14, Vector3(0, 5.5, 21), true],
+		2: [Vector3(180, 210, 1150), -0.75, 0.02, 0.30, Vector3(7, 11, 42), false],
+		3: [Vector3(-980, 280, -320), 0.69, 0.03, -0.26, Vector3(-9, 12, 46), false],
+	}
+	var pose: Array = poses.get(screenshot_shot, poses[1])
+	plane.global_position = pose[0]
+	yaw_angle = pose[1]
+	pitch_angle = pose[2]
+	roll_angle = pose[3]
+	plane.global_transform = Transform3D(_plane_basis(), plane.global_position)
+	speed = 58.0
+	throttle = 0.68
+	propeller.rotation.z = 0.6
+	var basis := _plane_basis()
+	camera.global_position = plane.global_position + basis * (pose[4] as Vector3)
+	camera.look_at(plane.global_position + basis * Vector3(0, 1.2, -26.0), Vector3.UP)
+	camera.fov = 66.0
+	_update_hud()
+	var hud := get_node_or_null("HUDLayer")
+	if hud and not pose[5]:
+		hud.visible = false
+
+
+func _capture_screenshot() -> void:
+	var image := get_viewport().get_texture().get_image()
+	var err := image.save_png(screenshot_path)
+	print("SCREENSHOT ", screenshot_path, " err=", err, " size=", image.get_size())
+	get_tree().quit()
+
+
+# ---------------------------------------------------------------- atualização obrigatória
+func _version_newer(candidate: String, current: String) -> bool:
+	var a := candidate.trim_prefix("v").split(".")
+	var b := current.trim_prefix("v").split(".")
+	for i in range(maxi(a.size(), b.size())):
+		var av := int(a[i]) if i < a.size() else 0
+		var bv := int(b[i]) if i < b.size() else 0
+		if av != bv:
+			return av > bv
+	return false
+
+
+func _start_update_check() -> void:
+	if update_required:
+		return
+	# Se já sabemos de uma versão nova (mesmo offline), o bloqueio continua.
+	var cfg := ConfigFile.new()
+	if cfg.load("user://update.cfg") == OK:
+		var cached := str(cfg.get_value("update", "version", ""))
+		if cached != "" and _version_newer(cached, APP_VERSION):
+			update_version = cached
+			update_apk_url = str(cfg.get_value("update", "apk_url", ""))
+			update_notes = str(cfg.get_value("update", "notes", ""))
+			_show_update_overlay()
+			return
+	if update_http and update_http.get_http_client_status() != HTTPClient.STATUS_DISCONNECTED:
+		return
+	update_http = HTTPRequest.new()
+	update_http.timeout = 12.0
+	add_child(update_http)
+	update_http.request_completed.connect(_on_update_check_completed)
+	var url := "https://api.github.com/repos/%s/releases/latest" % GITHUB_REPO
+	update_http.request(url, ["Accept: application/vnd.github+json", "User-Agent: CeuLivre3D-Android"])
+
+
+func _on_update_check_completed(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		return # sem internet/sem release: joga normalmente, confere de novo depois
+	var data = JSON.parse_string(body.get_string_from_utf8())
+	if typeof(data) != TYPE_DICTIONARY:
+		return
+	var tag := str(data.get("tag_name", ""))
+	if not _version_newer(tag, APP_VERSION):
+		return
+	update_version = tag.trim_prefix("v")
+	update_notes = str(data.get("body", "")).substr(0, 700)
+	update_apk_url = ""
+	for asset in data.get("assets", []):
+		if str(asset.get("name", "")).ends_with(".apk"):
+			update_apk_url = str(asset.get("browser_download_url", ""))
+			break
+	var cfg := ConfigFile.new()
+	cfg.set_value("update", "version", update_version)
+	cfg.set_value("update", "apk_url", update_apk_url)
+	cfg.set_value("update", "notes", update_notes)
+	cfg.save("user://update.cfg")
+	_show_update_overlay()
+
+
+func _show_update_overlay() -> void:
+	if update_required:
+		return
+	update_required = true
+	joy_value = Vector2.ZERO
+	var layer := CanvasLayer.new()
+	layer.layer = 20
+	add_child(layer)
+	update_overlay = Panel.new()
+	update_overlay.set_anchors_preset(Control.PRESET_FULL_RECT)
+	update_overlay.add_theme_stylebox_override("panel", _panel_style(Color(0.02, 0.07, 0.16, 0.94), 0))
+	layer.add_child(update_overlay)
+	var box := VBoxContainer.new()
+	box.set_anchors_preset(Control.PRESET_CENTER)
+	box.position = Vector2(-420, -300)
+	box.size = Vector2(840, 600)
+	box.add_theme_constant_override("separation", 22)
+	update_overlay.add_child(box)
+	var title := Label.new()
+	title.text = "ATUALIZAÇÃO OBRIGATÓRIA"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.add_theme_font_size_override("font_size", 52)
+	title.add_theme_color_override("font_color", Color(1.0, 0.82, 0.20))
+	box.add_child(title)
+	var info := Label.new()
+	info.text = "Uma nova versão do Céu Livre 3D foi lançada no GitHub.\nVersão instalada: %s   →   Nova versão: %s\nPara continuar jogando, atualize agora." % [APP_VERSION, update_version]
+	info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	info.add_theme_font_size_override("font_size", 30)
+	info.add_theme_color_override("font_color", Color.WHITE)
+	box.add_child(info)
+	if update_notes.strip_edges() != "":
+		var notes := Label.new()
+		notes.text = update_notes
+		notes.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		notes.add_theme_font_size_override("font_size", 24)
+		notes.add_theme_color_override("font_color", Color(0.82, 0.90, 0.98))
+		box.add_child(notes)
+	update_status = Label.new()
+	update_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	update_status.add_theme_font_size_override("font_size", 26)
+	update_status.add_theme_color_override("font_color", Color(0.75, 0.88, 1.0))
+	box.add_child(update_status)
+	var update_button := Button.new()
+	update_button.text = "⬇  ATUALIZAR AGORA"
+	update_button.custom_minimum_size = Vector2(520, 92)
+	update_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	update_button.add_theme_font_size_override("font_size", 38)
+	update_button.add_theme_stylebox_override("normal", _panel_style(Color(0.88, 0.16, 0.20), 24))
+	update_button.add_theme_stylebox_override("pressed", _panel_style(Color(0.65, 0.10, 0.14), 24))
+	update_button.pressed.connect(_download_update)
+	box.add_child(update_button)
+	var browser_button := Button.new()
+	browser_button.text = "Baixar pelo navegador"
+	browser_button.custom_minimum_size = Vector2(420, 64)
+	browser_button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	browser_button.add_theme_font_size_override("font_size", 27)
+	browser_button.add_theme_stylebox_override("normal", _panel_style(Color(0.10, 0.28, 0.48), 20))
+	browser_button.pressed.connect(func() -> void:
+		if update_apk_url != "":
+			OS.shell_open(update_apk_url))
+	box.add_child(browser_button)
+
+
+func _download_update() -> void:
+	if update_apk_url == "":
+		OS.shell_open("https://github.com/%s/releases/latest" % GITHUB_REPO)
+		return
+	if OS.get_name() != "Android":
+		OS.shell_open(update_apk_url)
+		return
+	if downloading_update:
+		return
+	downloading_update = true
+	update_status.text = "Baixando atualização… 0%"
+	download_http = HTTPRequest.new()
+	download_http.download_file = "user://ceu-livre-3d-update.apk"
+	download_http.use_threads = true
+	add_child(download_http)
+	download_http.request_completed.connect(_on_update_downloaded)
+	if download_http.request(update_apk_url, ["User-Agent: CeuLivre3D-Android"]) != OK:
+		downloading_update = false
+		update_status.text = "Não consegui baixar pelo app. Use o botão do navegador."
+		OS.shell_open(update_apk_url)
+
+
+func _on_update_downloaded(result: int, code: int, _headers: PackedStringArray, _body: PackedByteArray) -> void:
+	downloading_update = false
+	if result != HTTPRequest.RESULT_SUCCESS or (code != 200 and code != 0):
+		update_status.text = "O download falhou. Tente de novo ou baixe pelo navegador."
+		return
+	update_status.text = "Download concluído! Abrindo o instalador do Android…\nSe o Android pedir, permita instalar apps desta fonte."
+	var path := ProjectSettings.globalize_path("user://ceu-livre-3d-update.apk")
+	if OS.shell_open(path) != OK:
+		OS.shell_open(update_apk_url)
+
+
+func _make_engine_sound() -> AudioStreamWAV:
+	var mix_rate := 22050
+	var frames := mix_rate * 2
+	var data := PackedByteArray()
+	data.resize(frames * 2)
+	for i in range(frames):
+		var t := float(i) / mix_rate
+		var v := 0.55 * sin(TAU * 55.0 * t) + 0.32 * sin(TAU * 110.0 * t) \
+			+ 0.18 * sin(TAU * 165.0 * t) + 0.10 * sin(TAU * 220.0 * t) \
+			+ 0.06 * sin(TAU * 330.0 * t)
+		v *= 0.82 + 0.18 * sin(TAU * 27.5 * t)
+		data.encode_s16(i * 2, int(clampf(v, -1.0, 1.0) * 24000.0))
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = mix_rate
+	stream.stereo = false
+	stream.data = data
+	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
+	stream.loop_end = frames
+	return stream
+
+
+# ---------------------------------------------------------------- mundo vivo
+const PLACES := [
+	["Cidade Costeira", 700.0, 600.0],
+	["Aeroporto", -380.0, 980.0],
+	["Farol", -1750.0, -1200.0],
+	["Turbinas Eólicas", 1850.0, -1000.0],
+	["Ilha das Palmeiras", -1500.0, 1350.0],
+	["Baía Azul", 1750.0, 1500.0],
+	["Ponte do Arquipélago", 1300.0, -700.0],
+]
+
+
+func _update_place() -> void:
+	if not hud_place or not plane or screenshot_path != "":
+		if hud_place and plane:
+			hud_place.text = "📍 Aeroporto · 0.3 km"
+		return
+		return
+	var best_name := ""
+	var best_dist := 1e9
+	for place in PLACES:
+		var d := Vector2(plane.global_position.x - place[1], plane.global_position.z - place[2]).length()
+		if d < best_dist:
+			best_dist = d
+			best_name = place[0]
+	hud_place.text = "📍 %s · %.1f km" % [best_name, best_dist / 1000.0]
+	if best_dist < 380.0 and not discovered.has(best_name):
+		discovered[best_name] = true
+		score += 50
+		_show_message("Você descobriu: %s! ★ %d" % [best_name, score])
+
+
+func _build_minimap(root: Control) -> void:
+	var panel := Panel.new()
+	panel.position = Vector2(20, 64)
+	panel.size = Vector2(196, 196)
+	panel.add_theme_stylebox_override("panel", _panel_style(Color(0.03, 0.16, 0.34, 0.72), 18))
+	root.add_child(panel)
+	var islands := [
+		[0.0, 0.0, 1500.0], [-1750.0, -1200.0, 850.0], [1850.0, -1000.0, 950.0],
+		[-1500.0, 1350.0, 800.0], [1750.0, 1500.0, 900.0], [200.0, -2100.0, 750.0],
+	]
+	for isl in islands:
+		var dot := Panel.new()
+		var r: float = isl[2] * 0.60 / 6400.0 * 196.0
+		dot.position = Vector2((isl[0] + 3200.0) / 6400.0 * 196.0 - r,
+			(isl[1] + 3200.0) / 6400.0 * 196.0 - r)
+		dot.size = Vector2(r * 2.0, r * 2.0)
+		dot.add_theme_stylebox_override("panel", _panel_style(Color(0.22, 0.62, 0.30, 0.95), int(r)))
+		panel.add_child(dot)
+	for place in PLACES:
+		var marker := Panel.new()
+		marker.position = Vector2((place[1] + 3200.0) / 6400.0 * 196.0 - 3.0,
+			(place[2] + 3200.0) / 6400.0 * 196.0 - 3.0)
+		marker.size = Vector2(7, 7)
+		marker.add_theme_stylebox_override("panel", _panel_style(Color(1.0, 0.82, 0.15), 4))
+		panel.add_child(marker)
+	minimap_marker = Label.new()
+	minimap_marker.text = "▲"
+	minimap_marker.add_theme_font_size_override("font_size", 20)
+	minimap_marker.add_theme_color_override("font_color", Color(1.0, 0.25, 0.25))
+	minimap_marker.pivot_offset = Vector2(9, 13)
+	panel.add_child(minimap_marker)
+	hud_place = _hud_label(root, "", 24, Vector2(20, 268))
+
+
+func _build_traffic() -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 2026
+	# Estrada ligando o aeroporto à cidade
+	var road_points := [Vector3(-300, 0, 980), Vector3(0, 0, 1060), Vector3(330, 0, 880), Vector3(560, 0, 700)]
+	var road_mat := _mat(Color(0.15, 0.15, 0.17), 0.95)
+	for seg in range(road_points.size() - 1):
+		var a: Vector3 = road_points[seg]
+		var b: Vector3 = road_points[seg + 1]
+		var steps := int(a.distance_to(b) / 55.0)
+		for i in range(steps):
+			var p := a.lerp(b, float(i) / maxf(steps, 1))
+			p.y = maxf(terrain_height(p.x, p.z), 1.0) + 0.55
+			var piece := _box(self, p, Vector3(13, 0.7, 58), road_mat)
+			var target := a.lerp(b, float(i + 1) / maxf(steps, 1))
+			target.y = p.y
+			if p.distance_to(target) > 0.1:
+				piece.look_at_from_position(p, target, Vector3.UP)
+	# Carros nas ruas da cidade
+	var car_colors := [Color(0.9, 0.25, 0.2), Color(0.15, 0.4, 0.9), Color(0.95, 0.8, 0.15),
+		Color(0.92, 0.92, 0.94), Color(0.2, 0.75, 0.45), Color(0.95, 0.5, 0.1)]
+	for i in range(18):
+		var car := Node3D.new()
+		var horizontal := i % 2 == 0
+		var lane: float = -5.0 + float(rng.randi_range(0, 10)) * 74.0
+		var dir := 1.0 if rng.randf() < 0.5 else -1.0
+		if horizontal:
+			car.position = Vector3(rng.randf_range(340.0, 1060.0), 11.2, 600.0 + lane + dir * 3.4)
+			car.rotation.y = deg_to_rad(90.0) * dir
+		else:
+			car.position = Vector3(700.0 + lane + dir * 3.4, 11.2, rng.randf_range(240.0, 960.0))
+			car.rotation.y = 0.0 if dir < 0.0 else deg_to_rad(180.0)
+		_box(car, Vector3(0, 0.75, 0), Vector3(2.0, 0.85, 4.4), _mat(car_colors[i % car_colors.size()], 0.35, 0.3))
+		_box(car, Vector3(0, 1.45, -0.2), Vector3(1.8, 0.7, 2.2), _mat(Color(0.10, 0.22, 0.38), 0.15, 0.5))
+		add_child(car)
+		cars.append([car, 0 if horizontal else 1, lane, dir * rng.randf_range(11.0, 19.0)])
+	# Outros aviões voando pelo arquipélago
+	var routes := [
+		[Vector3(700, 260, 600), 620.0, 0.055, Color(0.15, 0.45, 0.9)],
+		[Vector3(-600, 330, -500), 900.0, -0.042, Color(0.95, 0.75, 0.12)],
+		[Vector3(400, 420, -1100), 1100.0, 0.036, Color(0.9, 0.35, 0.55)],
+	]
+	for route in routes:
+		var ai := Node3D.new()
+		var body := CapsuleMesh.new()
+		body.radius = 0.95
+		body.height = 8.0
+		body.material = _mat(Color(0.96, 0.96, 0.97), 0.35)
+		var body_mi := MeshInstance3D.new()
+		body_mi.mesh = body
+		body_mi.rotation_degrees = Vector3(90, 0, 0)
+		ai.add_child(body_mi)
+		_box(ai, Vector3(0, 0.25, -0.4), Vector3(13.5, 0.2, 1.8), _mat(route[3], 0.4))
+		_box(ai, Vector3(0, 1.15, 3.6), Vector3(0.22, 2.2, 1.6), _mat(route[3], 0.4))
+		_box(ai, Vector3(0, 0.4, 3.7), Vector3(4.6, 0.16, 1.1), _mat(Color(0.96, 0.96, 0.97), 0.4))
+		add_child(ai)
+		ai_planes.append([ai, route[0], route[1], route[3], rng.randf() * TAU, route[2]])
+	# Balões de ar quente
+	var balloon_colors := [Color(0.9, 0.25, 0.3), Color(0.15, 0.55, 0.9), Color(0.95, 0.65, 0.1), Color(0.55, 0.3, 0.85)]
+	for i in range(4):
+		var balloon := Node3D.new()
+		balloon.position = Vector3(rng.randf_range(-1800.0, 1800.0),
+			rng.randf_range(210.0, 340.0), rng.randf_range(-1600.0, 1600.0))
+		_sphere(balloon, Vector3.ZERO, 9.0, _mat(balloon_colors[i], 0.6), Vector3(1, 1.18, 1))
+		_box(balloon, Vector3(0, -13.5, 0), Vector3(3.2, 2.6, 3.2), _mat(Color(0.45, 0.30, 0.16), 0.85))
+		add_child(balloon)
+		balloons.append(balloon)

@@ -1,5 +1,9 @@
 # Novidades do Céu Livre 3D
 
+## [0.8.1] - 2026-12-30
+
+- Correção: a tela de atualização obrigatória agora consulta um arquivo simples no GitHub (sem o limite de consultas da API), então ela aparece sempre que sai versão nova.
+
 ## [0.8.0] - 2026-12-30
 
 - 🗺️ Ruas reais do Recife e Região Metropolitana (dados OpenStreetMap, o mapa aberto que alimenta vários apps de mapa), desenhadas no chão do jogo na escala dele.

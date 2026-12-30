@@ -8,7 +8,7 @@ const TERRAIN_RES := 192
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.8.0"
+const APP_VERSION := "0.8.1"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -1696,26 +1696,19 @@ func _start_update_check() -> void:
 	update_http.timeout = 12.0
 	add_child(update_http)
 	update_http.request_completed.connect(_on_update_check_completed)
-	var url := "https://api.github.com/repos/%s/releases/latest" % GITHUB_REPO
+	var url := "https://raw.githubusercontent.com/%s/main/version.txt" % GITHUB_REPO
 	update_http.request(url, ["Accept: application/vnd.github+json", "User-Agent: CeuLivre3D-Android"])
 
 
 func _on_update_check_completed(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
 		return # sem internet/sem release: joga normalmente, confere de novo depois
-	var data = JSON.parse_string(body.get_string_from_utf8())
-	if typeof(data) != TYPE_DICTIONARY:
-		return
-	var tag := str(data.get("tag_name", ""))
-	if not _version_newer(tag, APP_VERSION):
+	var tag := body.get_string_from_utf8().strip_edges()
+	if tag == "" or tag.length() > 20 or not _version_newer(tag, APP_VERSION):
 		return
 	update_version = tag.trim_prefix("v")
-	update_notes = str(data.get("body", "")).substr(0, 700)
-	update_apk_url = ""
-	for asset in data.get("assets", []):
-		if str(asset.get("name", "")).ends_with(".apk"):
-			update_apk_url = str(asset.get("browser_download_url", ""))
-			break
+	update_notes = "Nova versão do Céu Livre 3D disponível no GitHub."
+	update_apk_url = "https://github.com/%s/releases/download/v%s/ceu-livre-3d-v%s.apk" % [GITHUB_REPO, update_version, update_version]
 	var cfg := ConfigFile.new()
 	cfg.set_value("update", "version", update_version)
 	cfg.set_value("update", "apk_url", update_apk_url)

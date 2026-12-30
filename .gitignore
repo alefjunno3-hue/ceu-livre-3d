@@ -1,0 +1,18 @@
+# Godot
+.godot/
+export.cfg
+*.tmp
+
+# Builds
+build/
+*.apk
+*.aab
+*.keystore
+*.jks
+
+# Ferramentas locais / conceito
+canva-*.json
+conceito-canva.png.import
+
+# Sistema
+.DS_Store

@@ -1,0 +1,14 @@
+# Novidades do Céu Livre 3D
+
+## [0.1.0] - 2026-12-30
+
+Primeira versão jogável! ✈️
+
+- Mundo aberto 3D: arquipélago tropical com 6 ilhas, mar animado, montanhas, florestas e nuvens.
+- Cidade costeira com prédios, ruas, píer e barcos; aeroporto completo com pista, hangares e torre de controle.
+- Farol, turbinas eólicas e ponte entre ilhas.
+- Avião esportivo vermelho e branco com hélice girando, luzes de navegação e som de motor.
+- Controles de toque: joystick de voo + acelerador; teclado e controle também funcionam.
+- Voo livre de exploração com minimapa e lugares para descobrir; desafio opcional dos anéis.
+- HUD com velocidade, altitude e bússola, 3 câmeras, carros, outros aviões e balões.
+- Atualização obrigatória via GitHub: quando sair uma versão nova, o app avisa e bloqueia até atualizar.

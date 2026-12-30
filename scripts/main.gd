@@ -8,7 +8,7 @@ const TERRAIN_RES := 192
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.1.0"
+const APP_VERSION := "0.1.1"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -1125,6 +1125,10 @@ func _setup_screenshot_pose() -> void:
 		1: [Vector3(-380, 92, 860), 0.0, 0.04, -0.14, Vector3(0, 5.5, 21), true],
 		2: [Vector3(180, 210, 1150), -0.75, 0.02, 0.30, Vector3(7, 11, 42), false],
 		3: [Vector3(-980, 280, -320), 0.69, 0.03, -0.26, Vector3(-9, 12, 46), false],
+		4: [Vector3(1250, 240, -650), -1.04, 0.02, 0.25, Vector3(8, 10, 44), false],
+		5: [Vector3(-1050, 150, 1050), 2.16, 0.02, -0.30, Vector3(-8, 9, 40), false],
+		6: [Vector3(0, 650, 1950), 0.0, -0.10, 0.0, Vector3(0, 70, 190), true],
+		7: [Vector3(700, 185, 1080), 0.0, 0.0, 0.0, Vector3(0, 1.7, -0.5), true],
 	}
 	var pose: Array = poses.get(screenshot_shot, poses[1])
 	plane.global_position = pose[0]

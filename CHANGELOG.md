@@ -1,5 +1,9 @@
 # Novidades do Céu Livre 3D
 
+## [0.1.1] - 2026-12-30
+
+- Correção de instalação: APK agora assinado com chave RSA padrão (a anterior era recusada como "pacote inválido" em alguns Android).
+
 ## [0.1.0] - 2026-12-30
 
 Primeira versão jogável! ✈️

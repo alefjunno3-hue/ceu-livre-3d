@@ -1,5 +1,9 @@
 # Novidades do Céu Livre 3D
 
+## [0.9.6] - 2026-12-30
+
+- 🔄 Novo botão VERIFICAR ATUALIZAÇÃO na aba CONFIG: força a checagem na hora, sem esperar a automática.
+
 ## [0.9.5] - 2026-12-30
 
 - 🌊 Água com espuma na beira da praia (shader enviado pelo Alef): a arrebentação aparece onde o mar encontra a areia, com fresnel mais forte no reflexo do céu.

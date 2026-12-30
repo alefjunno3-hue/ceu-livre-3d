@@ -8,7 +8,7 @@ const TERRAIN_RES := 192
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.9.5"
+const APP_VERSION := "0.9.6"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -48,6 +48,7 @@ var stats_save_timer := 0.0
 var profile_panel: Panel
 var world_env: Environment
 var exhaust_smoke: GPUParticles3D
+var force_check_feedback := false
 var profile_label: Label
 var accel_smooth := 0.0
 var foam_rings: Array = []
@@ -1777,10 +1778,17 @@ func _start_update_check() -> void:
 
 func _on_update_check_completed(result: int, code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
 	if result != HTTPRequest.RESULT_SUCCESS or code != 200:
+		if force_check_feedback:
+			force_check_feedback = false
+			_show_message("⚠️ Não consegui verificar agora. Confira a internet e tente de novo.")
 		return # sem internet/sem release: joga normalmente, confere de novo depois
 	var tag := body.get_string_from_utf8().strip_edges()
 	if tag == "" or tag.length() > 20 or not _version_newer(tag, APP_VERSION):
+		if force_check_feedback:
+			force_check_feedback = false
+			_show_message("✅ Você já está na versão mais recente (v%s)" % APP_VERSION)
 		return
+	force_check_feedback = false
 	update_version = tag.trim_prefix("v")
 	update_notes = "Nova versão do Céu Livre 3D disponível no GitHub."
 	update_apk_url = "https://github.com/%s/releases/download/v%s/ceu-livre-3d-v%s.apk" % [GITHUB_REPO, update_version, update_version]
@@ -2581,10 +2589,20 @@ func _toggle_profile(root: Control) -> void:
 			_apply_settings()
 			_save_stats())
 		profile_panel.add_child(btn)
+	var update_btn := Button.new()
+	update_btn.text = "🔄 VERIFICAR ATUALIZAÇÃO"
+	update_btn.custom_minimum_size = Vector2(588, 62)
+	update_btn.position = Vector2(36, 470)
+	update_btn.add_theme_font_size_override("font_size", 27)
+	update_btn.add_theme_stylebox_override("normal", _panel_style(Color(0.85, 0.55, 0.10, 0.95), 16))
+	update_btn.pressed.connect(func() -> void:
+		_show_message("🔄 Verificando atualização…")
+		_force_update_check())
+	profile_panel.add_child(update_btn)
 	var close_btn := Button.new()
 	close_btn.text = "FECHAR"
-	close_btn.custom_minimum_size = Vector2(588, 66)
-	close_btn.position = Vector2(36, 492)
+	close_btn.custom_minimum_size = Vector2(588, 56)
+	close_btn.position = Vector2(36, 540)
 	close_btn.add_theme_font_size_override("font_size", 28)
 	close_btn.add_theme_stylebox_override("normal", _panel_style(Color(0.10, 0.55, 0.28, 0.95), 16))
 	close_btn.pressed.connect(func() -> void:
@@ -2745,3 +2763,20 @@ func _build_street_buildings() -> void:
 	var mmi := MultiMeshInstance3D.new()
 	mmi.multimesh = mm
 	add_child(mmi)
+
+
+func _force_update_check() -> void:
+	# Checagem manual pelo botão do CONFIG: ignora cache e limites,
+	# consulta o version.txt direto e avisa o resultado.
+	force_check_feedback = true
+	var http := HTTPRequest.new()
+	http.timeout = 12.0
+	add_child(http)
+	http.request_completed.connect(func(result: int, code: int, headers: PackedStringArray, body: PackedByteArray) -> void:
+		_on_update_check_completed(result, code, headers, body)
+		http.queue_free())
+	var err := http.request("https://raw.githubusercontent.com/%s/main/version.txt?nocache=%d" % [GITHUB_REPO, Time.get_unix_time_from_system()],
+		["User-Agent: CeuLivre3D-Android"])
+	if err != OK:
+		force_check_feedback = false
+		_show_message("⚠️ Não consegui verificar agora. Confira a internet e tente de novo.")

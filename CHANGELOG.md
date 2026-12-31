@@ -1,5 +1,9 @@
 # Novidades do Céu Livre 3D
 
+## [0.22.0] - 2026-12-31
+
+- 🌴 Modelos Kenney (CC0): palmeiras na orla de Boa Viagem, árvores, prédio comercial e carros de verdade estacionados.
+
 ## [0.21.0] - 2026-12-31
 
 - ✈️ Aviões de verdade estacionados nos aeroportos: Airbus A320 e Cessna Caravan (modelos CC0) no Recife e no interior.

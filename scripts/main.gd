@@ -8,7 +8,7 @@ const TERRAIN_RES := 208
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.21.0"
+const APP_VERSION := "0.22.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -137,6 +137,7 @@ func _ready() -> void:
 	_build_interior_airports()
 	_build_external_terrains()
 	_build_parked_planes()
+	_build_kenney_props()
 	_build_real_roads()
 	_build_street_buildings()
 	_build_airport()
@@ -3203,3 +3204,23 @@ func _place_glb_rot(path: String, pos: Vector3, scl: float, rot_y: float) -> voi
 	node.scale = Vector3.ONE * scl
 	node.rotation.y = rot_y
 	add_child(node)
+
+
+func _build_kenney_props() -> void:
+	# Modelos Kenney (CC0): palmeiras na orla, árvores, prédio e carros
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 42
+	for i in range(46):
+		var z := 250.0 + i * 26.0
+		_place_glb_rot("res://assets/kenney-tree_palmTall.b64",
+			Vector3(1015.0 + rng.randf_range(-14.0, 14.0), 3.0, z), 7.0, rng.randf() * TAU)
+	for i in range(60):
+		var x := rng.randf_range(-1600.0, 700.0)
+		var z := rng.randf_range(-1600.0, 1600.0)
+		if terrain_height(x, z) > 4.0:
+			_place_glb_rot("res://assets/kenney-tree_simple.b64",
+				Vector3(x, terrain_height(x, z), z), rng.randf_range(6.0, 10.0), rng.randf() * TAU)
+	_place_glb_rot("res://assets/kenney-building-skyscraper-a.b64", Vector3(760, 4, -180), 26.0, 0.3)
+	for i in range(14):
+		_place_glb_rot("res://assets/kenney-sedan.b64" if i % 2 == 0 else "res://assets/kenney-taxi.b64",
+			Vector3(-250.0 + (i % 7) * 16.0, 9.2, 820.0 + int(i / 7) * 22.0), 2.2, PI / 2.0)

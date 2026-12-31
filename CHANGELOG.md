@@ -1,5 +1,11 @@
 # Novidades do Céu Livre 3D
 
+## [0.19.0] - 2026-12-31
+
+- 🛬 Pouso automático em todos os aeroportos: o botão POUSAR AUTO aparece perto de Caruaru, Arcoverde, Serra Talhada, Petrolina e Garanhuns também.
+- 📷 Câmera corrigida: ao acelerar, o avião não fica mais longe/pequeno na tela.
+- 🌵 Cores reais do mapa: caatinga seca dominando o interior, verde só na faixa do litoral, como em Pernambuco de verdade.
+
 ## [0.18.0] - 2026-12-31
 
 - ⛰️ Relevo real de Pernambuco incorporado (heightmap enviado pelo Alef): elevações reais do Agreste e do Sertão moldando o terreno, com os aeroportos reais (REC, CAU, PNZ, SET) como referência.

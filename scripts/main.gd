@@ -8,7 +8,7 @@ const TERRAIN_RES := 208
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.18.0"
+const APP_VERSION := "0.19.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -54,6 +54,9 @@ var building_grid := {}
 var minimap_world: Control
 var gps_panel: Panel
 var heightmap_pe: Image
+var autopilot_target := Vector3(-380, 8.6, 980)
+const AIRPORTS := [[-380.0, 980.0, 8.6], [-6400.0, 400.0, 36.0], [-9200.0, 2600.0, 36.0],
+	[-10600.0, -600.0, 36.0], [-11200.0, -6800.0, 36.0], [-4600.0, 6800.0, 36.0]]
 var gps_total_game := 1.0
 var gps_total_real_km := 0.0
 const GPS_REAL_KM := {"Marco Zero": 12.0, "Boa Viagem": 8.0, "Aeroporto do Recife": 0.0,
@@ -379,8 +382,8 @@ void fragment() {
 	vec3 urban_col = mix(vec3(0.50, 0.48, 0.45), vec3(0.34, 0.34, 0.35), street * 0.7);
 	urban_col *= 0.82 + detail * 0.36;
 	col = mix(col, urban_col, urban_mask * 0.92);
-	float caatinga = smoothstep(-2600.0, -5200.0, world_pos.x);
-	col = mix(col, vec3(0.52, 0.44, 0.24) * (0.82 + detail * 0.36), caatinga * 0.75);
+	float caatinga = smoothstep(-700.0, -2600.0, world_pos.x);
+	col = mix(col, vec3(0.58, 0.47, 0.26) * (0.80 + detail * 0.40), caatinga * 0.92);
 	float slope = 1.0 - normal_w.y;
 	col = mix(col, vec3(0.32, 0.29, 0.27), smoothstep(0.28, 0.55, slope) * 0.8);
 	col *= 0.80 + detail * 0.42;
@@ -1745,11 +1748,11 @@ func _update_camera(delta: float) -> void:
 		if delta >= 1.0:
 			camera.global_position = desired
 		else:
-			camera.global_position = camera.global_position.lerp(desired, 1.0 - exp(-4.5 * delta))
+			camera.global_position = camera.global_position.lerp(desired, 1.0 - exp(-(4.5 + speed * 0.05) * delta))
 		var look := plane.global_position + basis * Vector3(0, 1.4, -22.0)
 		if camera.global_position.distance_to(look) > 0.5:
 			camera.look_at(look, Vector3.UP)
-		camera.fov = lerpf(camera.fov, 64.0 + speed * 0.13, 1.0 - exp(-2.0 * delta))
+		camera.fov = lerpf(camera.fov, 64.0 + minf(speed, 90.0) * 0.13, 1.0 - exp(-2.0 * delta))
 	if shake > 0.01:
 		camera.global_position += Vector3(randf_range(-1.0, 1.0), randf_range(-1.0, 1.0), randf_range(-1.0, 1.0)) * shake
 		shake = lerpf(shake, 0.0, 1.0 - exp(-2.6 * delta))
@@ -1800,8 +1803,11 @@ func _update_hud() -> void:
 	joy_knob.position = Vector2(52, 52) + joy_value * 52.0
 	throttle_knob.position = Vector2(0, (1.0 - throttle) * 206.0)
 	if land_button:
-		var dist_airport := Vector2(plane.global_position.x + 380.0, plane.global_position.z - 980.0).length()
-		land_button.visible = autopilot or (not on_ground and not crashed and dist_airport < 1100.0 and plane.global_position.y < 320.0)
+		var dist_airport := 1e9
+		for ap in AIRPORTS:
+			dist_airport = minf(dist_airport, Vector2(plane.global_position.x - ap[0],
+				plane.global_position.z - ap[1]).length())
+		land_button.visible = autopilot or (not on_ground and not crashed and dist_airport < 1600.0 and plane.global_position.y < 420.0)
 		land_button.text = "✋ ASSUMIR" if autopilot else "🛬 POUSAR AUTO"
 
 
@@ -2403,6 +2409,12 @@ func _toggle_autopilot() -> void:
 		autopilot = false
 		_show_message("Piloto automático desligado — você assumiu!")
 	elif not on_ground and not crashed:
+		var best := 1e18
+		for ap in AIRPORTS:
+			var d := Vector2(plane.global_position.x - ap[0], plane.global_position.z - ap[1]).length()
+			if d < best:
+				best = d
+				autopilot_target = Vector3(ap[0], ap[2], ap[1])
 		autopilot = true
 		autopilot_phase = 0
 		_show_message("🛬 Piloto automático: alinhando com a pista…")
@@ -2429,19 +2441,19 @@ func _autopilot_step(delta: float) -> void:
 	var pos := plane.global_position
 	if autopilot_phase == 0:
 		# Ponto de aproximação ao sul da pista, alinhado para pousar rumo norte
-		var approach := Vector3(-380, 105, 1780)
+		var approach := autopilot_target + Vector3(0, 96, 800)
 		_steer_towards(approach, 44.0, delta)
 		if pos.distance_to(approach) < 170.0:
 			autopilot_phase = 1
 			_show_message("🛬 Reta final — descendo para a pista…")
 	else:
 		# Reta final: desce mirando o toque em z=1220
-		var glide_y := 8.6 + 2.3 + maxf(0.0, pos.z - 1220.0) * 0.052
-		var target := Vector3(-380, glide_y, 1150)
+		var glide_y := autopilot_target.y + 2.3 + maxf(0.0, pos.z - (autopilot_target.z + 240.0)) * 0.052
+		var target := Vector3(autopilot_target.x, glide_y, autopilot_target.z + 170.0)
 		_steer_towards(target, 27.0, delta)
 		pos = plane.global_position
-		if pos.y <= 8.6 + 2.6 or pos.z < 1160.0:
-			plane.global_position.y = 8.6 + 2.3
+		if pos.y <= autopilot_target.y + 2.6 or pos.z < autopilot_target.z + 180.0:
+			plane.global_position.y = autopilot_target.y + 2.3
 			pitch_angle = 0.0
 			roll_angle = 0.0
 			autopilot = false

@@ -3334,7 +3334,7 @@ func _load_glb_node(path: String) -> Node3D:
 	return doc.generate_scene(state)
 
 
-func _build_traffic() -> void:
+func _build_air_traffic() -> void:
 	traffic_plane = _load_glb_node("res://assets/c208b.b64")
 	if traffic_plane:
 		add_child(traffic_plane)

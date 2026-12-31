@@ -8,7 +8,7 @@ const TERRAIN_RES := 192
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.11.0"
+const APP_VERSION := "0.12.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -51,6 +51,8 @@ var exhaust_smoke: GPUParticles3D
 var force_check_feedback := false
 var gps_index := -1
 var building_grid := {}
+var minimap_world: Control
+var gps_panel: Panel
 var gps_line: Line2D
 var gps_beacon: MeshInstance3D
 var gps_label: Label
@@ -131,6 +133,7 @@ func _ready() -> void:
 	_build_clouds()
 	_build_rings()
 	_build_plane()
+	_apply_streaming()
 	_build_hud()
 	_apply_settings()
 	_reset_plane()
@@ -1251,7 +1254,7 @@ func _build_hud() -> void:
 	land_button.visible = false
 	land_button.pressed.connect(_toggle_autopilot)
 	_make_button(root, "⚙ CONFIG", Vector2(-250, 238), true, func() -> void: _toggle_profile(root))
-	_make_button(root, "🧭 GPS", Vector2(-250, 294), true, func() -> void: _cycle_gps())
+	_make_button(root, "🧭 GPS", Vector2(-250, 294), true, func() -> void: _toggle_gps_panel(root))
 	_build_splash(root)
 	root.add_child(land_button)
 
@@ -1724,14 +1727,16 @@ func _update_hud() -> void:
 	else:
 		hud_score.text = "★ %d   Exploração livre" % score
 	if minimap_marker:
-		var mx := (plane.global_position.x + 3200.0) / 6400.0 * 252.0
-		var my := (plane.global_position.z + 3200.0) / 6400.0 * 252.0
-		minimap_marker.position = Vector2(mx - 9.0, my - 13.0)
+		var mx := (plane.global_position.x + 3200.0) / 6400.0 * 756.0
+		var my := (plane.global_position.z + 3200.0) / 6400.0 * 756.0
+		if minimap_world:
+			minimap_world.position = Vector2(126.0 - mx, 126.0 - my)
+		minimap_marker.position = Vector2(126.0 - 9.0, 126.0 - 13.0)
 		minimap_marker.rotation = -yaw_angle
 		if gps_index >= 0 and gps_line and gps_line.visible:
 			var dest: Array = GPS_DESTINATIONS[gps_index]
-			var dx := (float(dest[1]) + 3200.0) / 6400.0 * 252.0
-			var dy := (float(dest[2]) + 3200.0) / 6400.0 * 252.0
+			var dx := (float(dest[1]) + 3200.0) / 6400.0 * 756.0
+			var dy := (float(dest[2]) + 3200.0) / 6400.0 * 756.0
 			# Rota em L estilo GTA: primeiro leste-oeste, depois norte-sul
 			gps_line.points = PackedVector2Array([Vector2(mx, my), Vector2(dx, my), Vector2(dx, dy)])
 			var dist_km := Vector2(plane.global_position.x - float(dest[1]),
@@ -2031,24 +2036,29 @@ func _build_minimap(root: Control) -> void:
 	var panel := Panel.new()
 	panel.position = Vector2(20, 64)
 	panel.size = Vector2(252, 252)
+	panel.clip_contents = true
 	panel.add_theme_stylebox_override("panel", _panel_style(Color(0.03, 0.16, 0.34, 0.72), 18))
 	root.add_child(panel)
+	minimap_world = Control.new()
+	minimap_world.size = Vector2(756, 756)
+	minimap_world.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	panel.add_child(minimap_world)
 	var map_img := Image.new()
 	if map_img.load_jpg_from_buffer(Marshalls.base64_to_raw(
 			FileAccess.get_file_as_string("res://assets/minimapa.b64").strip_edges())) == OK:
 		var map_rect := TextureRect.new()
 		map_rect.texture = ImageTexture.create_from_image(map_img)
-		map_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+		map_rect.size = Vector2(756, 756)
 		map_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 		map_rect.stretch_mode = TextureRect.STRETCH_SCALE
-		panel.add_child(map_rect)
+		minimap_world.add_child(map_rect)
 	for place in PLACES:
 		var marker := Panel.new()
-		marker.position = Vector2((place[1] + 3200.0) / 6400.0 * 252.0 - 3.0,
-			(place[2] + 3200.0) / 6400.0 * 252.0 - 3.0)
-		marker.size = Vector2(7, 7)
-		marker.add_theme_stylebox_override("panel", _panel_style(Color(1.0, 0.82, 0.15), 4))
-		panel.add_child(marker)
+		marker.position = Vector2((place[1] + 3200.0) / 6400.0 * 756.0 - 5.0,
+			(place[2] + 3200.0) / 6400.0 * 756.0 - 5.0)
+		marker.size = Vector2(11, 11)
+		marker.add_theme_stylebox_override("panel", _panel_style(Color(1.0, 0.82, 0.15), 6))
+		minimap_world.add_child(marker)
 	minimap_marker = Label.new()
 	minimap_marker.text = "▲"
 	minimap_marker.add_theme_font_size_override("font_size", 20)
@@ -2059,8 +2069,7 @@ func _build_minimap(root: Control) -> void:
 	gps_line.width = 5.0
 	gps_line.default_color = Color(0.62, 0.25, 0.95, 0.95)
 	gps_line.visible = false
-	panel.add_child(gps_line)
-	panel.move_child(gps_line, panel.get_child_count() - 2)
+	minimap_world.add_child(gps_line)
 	hud_place = _hud_label(root, "", 24, Vector2(20, 324))
 
 
@@ -3003,3 +3012,59 @@ func _build_pernambuco() -> void:
 	_road_ribbon(root, [Vector3(-2350, 0, 350), Vector3(-2750, 0, 1050)], 15.0, road)
 	_road_ribbon(root, [Vector3(-2750, 0, 1050), Vector3(-2950, 0, -150),
 		Vector3(-2900, 0, -1650)], 15.0, road) # rumo ao Sertão/Petrolina
+
+
+func _apply_streaming() -> void:
+	# Streaming: só renderiza o que está perto (ideia do Alef)
+	for node in get_children():
+		_stream_node(node)
+
+
+func _stream_node(node: Node) -> void:
+	if node is MeshInstance3D and node != plane:
+		var mi := node as MeshInstance3D
+		if mi.name != "Mar" and mi.mesh is not PlaneMesh:
+			mi.visibility_range_end = 1900.0
+			mi.visibility_range_end_margin = 250.0
+	for child in node.get_children():
+		if child != plane:
+			_stream_node(child)
+
+
+func _toggle_gps_panel(root: Control) -> void:
+	if gps_panel and gps_panel.visible:
+		gps_panel.visible = false
+		return
+	if not gps_panel:
+		gps_panel = Panel.new()
+		gps_panel.set_anchors_preset(Control.PRESET_CENTER)
+		gps_panel.position = Vector2(-190, -300)
+		gps_panel.size = Vector2(380, 600)
+		gps_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.03, 0.10, 0.20, 0.94), 22))
+		root.add_child(gps_panel)
+		_hud_label(gps_panel, "🧭 Para onde você vai?", 30, Vector2(36, 18))
+		var y := 70.0
+		for i in range(GPS_DESTINATIONS.size()):
+			var idx := i
+			var btn := Button.new()
+			btn.text = "📍 " + str(GPS_DESTINATIONS[i][0])
+			btn.position = Vector2(30, y)
+			btn.custom_minimum_size = Vector2(320, 48)
+			btn.add_theme_font_size_override("font_size", 24)
+			btn.pressed.connect(func() -> void:
+				gps_index = idx - 1
+				_cycle_gps()
+				gps_panel.visible = false)
+			gps_panel.add_child(btn)
+			y += 56.0
+		var off := Button.new()
+		off.text = "✖ Desligar GPS"
+		off.position = Vector2(30, y)
+		off.custom_minimum_size = Vector2(320, 48)
+		off.add_theme_font_size_override("font_size", 24)
+		off.pressed.connect(func() -> void:
+			gps_index = GPS_DESTINATIONS.size() - 1
+			_cycle_gps()
+			gps_panel.visible = false)
+		gps_panel.add_child(off)
+	gps_panel.visible = true

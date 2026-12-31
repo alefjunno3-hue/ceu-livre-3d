@@ -1,5 +1,11 @@
 # Novidades do Céu Livre 3D
 
+## [0.12.0] - 2026-12-30
+
+- 🗺️ Minimapa com zoom que acompanha o avião de perto, seta sempre no centro seguindo o rumo.
+- 🧭 GPS com escolha de destino: toque em GPS e escolha para onde voar (Recife, Caruaru, Garanhuns, Petrolina…), a rota roxa traça de onde você está.
+- ⚡ Renderização por distância: o jogo só desenha o que está perto da tela (streaming), para ficar leve.
+
 ## [0.11.0] - 2026-12-30
 
 - 💥 Colisão com prédios: o avião não atravessa mais os edifícios — bateu, explodiu.

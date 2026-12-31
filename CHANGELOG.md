@@ -1,5 +1,10 @@
 # Novidades do Céu Livre 3D
 
+## [0.29.0] - 2026-12-31
+
+- 🧑 Passageiros de verdade: personagens low poly da Synty (POLYGON Starter Pack gratuito) embarcando e desembarcando com malinha, andando e virando para o avião.
+- Crédito: personagens © Synty Studios (POLYGON Starter Pack).
+
 ## [0.28.0] - 2026-12-31
 
 - ✈ Hangar: escolha seu avião (esportivo, Cessna Caravan ou Airbus A320).

@@ -8,7 +8,7 @@ const TERRAIN_RES := 208
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.28.0"
+const APP_VERSION := "0.29.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -1834,6 +1834,7 @@ func _setup_screenshot_pose() -> void:
 		10: [Vector3(-380, 70, 1500), 0.0, -0.05, 0.0, Vector3(0, 6, 26), true],
 		11: [Vector3(-6450, 220, 400), 1.57, 0.0, 0.18, Vector3(6, 10, 46), false],
 		12: [Vector3(-380, 110, 610), 0.0, 0.0, 0.0, Vector3(0, 5.5, 24), true],
+		13: [Vector3(-380, 11, 1300), 0.0, 0.0, 0.0, Vector3(14, 6, 20), true],
 	}
 	var pose: Array = poses.get(screenshot_shot, poses[1])
 	plane.global_position = pose[0]
@@ -1849,6 +1850,9 @@ func _setup_screenshot_pose() -> void:
 	camera.look_at(plane.global_position + basis * Vector3(0, 1.2, -26.0), Vector3.UP)
 	camera.fov = 66.0
 	_update_hud()
+	if screenshot_shot == 13:
+		for i in range(6):
+			_spawn_passenger(plane.global_position + Vector3(8.0, -2.2, -8.0 + i * 3.2), Color.from_hsv(i / 6.0, 0.8, 0.9))
 	if screenshot_shot == 12:
 		challenge_active = true
 		for ring in rings:
@@ -3542,13 +3546,39 @@ func _set_plane_model(path: String) -> void:
 		_show_message("✈ Novo avião na pista! Acelere o MOTOR.")
 
 
+var bean_meshes: Array = []
+var bean_counter := 0
+
+
+func _bean_mesh(index: int) -> Mesh:
+	if bean_meshes.is_empty():
+		for name in ["bean-female", "bean-town-female", "bean-cowboy", "bean-cop"]:
+			var bytes := Marshalls.base64_to_raw(FileAccess.get_file_as_string("res://assets/" + name + ".b64").strip_edges())
+			var path: String = "user://" + name + ".res"
+			var f := FileAccess.open(path, FileAccess.WRITE)
+			f.store_buffer(bytes)
+			f.close()
+			bean_meshes.append(ResourceLoader.load(path))
+	return bean_meshes[index % bean_meshes.size()]
+
+
 func _spawn_passenger(pos: Vector3, color: Color) -> Node3D:
 	var person := Node3D.new()
 	person.position = pos
-	_box(person, Vector3(0, 1.12, 0), Vector3(0.62, 0.85, 0.36), _mat(color, 0.8))
-	_sphere(person, Vector3(0, 1.82, 0), 0.27, _mat(Color(0.72, 0.52, 0.38), 0.7))
-	_box(person, Vector3(0.45, 0.45, 0), Vector3(0.35, 0.7, 0.25), _mat(Color(0.2, 0.2, 0.6), 0.7))
-	person.scale = Vector3.ONE * 1.3
+	# Personagem de verdade (Synty POLYGON Starter, pacote gratuito)
+	var mi := MeshInstance3D.new()
+	mi.mesh = _bean_mesh(bean_counter)
+	var bean_mat := StandardMaterial3D.new()
+	var tex_img := Image.new()
+	tex_img.load_png_from_buffer(Marshalls.base64_to_raw(FileAccess.get_file_as_string("res://assets/synty-tex-%d.b64" % (bean_counter % 4 + 1)).strip_edges()))
+	bean_mat.albedo_texture = ImageTexture.create_from_image(tex_img)
+	bean_mat.roughness = 0.85
+	mi.material_override = bean_mat
+	bean_counter += 1
+	person.add_child(mi)
+	# Malinha de viagem colorida na mão
+	_box(person, Vector3(0.55, 0.38, 0), Vector3(0.34, 0.72, 0.24), _mat(color, 0.7))
+	person.scale = Vector3.ONE * 1.25
 	add_child(person)
 	return person
 
@@ -3582,7 +3612,11 @@ func _update_passengers(delta: float) -> void:
 		for i in range(passenger_people.size()):
 			var person: Node3D = passenger_people[i]
 			var target := plane.global_position + Vector3(4.0, -2.0, 2.0 + i * 0.8)
+			var dir := target - person.position
+			if dir.length() > 0.5:
+				person.rotation.y = atan2(dir.x, dir.z)
 			person.position = person.position.move_toward(target, delta * 7.0)
+			person.position.y += absf(sin(Time.get_ticks_msec() * 0.012 + i * 1.7)) * 0.06
 			person.position.y = lerpf(person.position.y, plane.global_position.y - 2.0, delta * 2.0)
 			if person.position.distance_to(target) > 1.2:
 				done = false

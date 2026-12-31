@@ -1,5 +1,9 @@
 # Novidades do Céu Livre 3D
 
+## [0.26.2] - 2026-12-31
+
+- ⭕ Argola cumprida desaparece; caixa de desafios estável na frente da tela.
+
 ## [0.26.1] - 2026-12-31
 
 - ⭕ Argolas corrigidas de vez: redondas e na vertical (a base estava espelhada e achatava o anel).

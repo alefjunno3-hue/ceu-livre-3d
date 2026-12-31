@@ -8,7 +8,7 @@ const TERRAIN_RES := 208
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.26.1"
+const APP_VERSION := "0.26.2"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -1727,6 +1727,7 @@ func _check_ring() -> void:
 		return
 	var ring: MeshInstance3D = rings[ring_index]
 	if plane.global_position.distance_to(ring.global_position) < 19.0:
+		ring.visible = false
 		ring_index += 1
 		score += 100
 		if ring_index >= rings.size():
@@ -3246,6 +3247,8 @@ func _toggle_challenge_panel(root: Control) -> void:
 		challenge_panel.set_anchors_preset(Control.PRESET_CENTER)
 		challenge_panel.position = Vector2(-300, -230)
 		challenge_panel.size = Vector2(600, 460)
+		challenge_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+		challenge_panel.z_index = 50
 		challenge_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.03, 0.10, 0.20, 0.94), 22))
 		root.add_child(challenge_panel)
 		_hud_label(challenge_panel, "🏆 Escolha o desafio", 30, Vector2(36, 18))

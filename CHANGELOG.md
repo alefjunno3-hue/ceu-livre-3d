@@ -1,5 +1,10 @@
 # Novidades do Céu Livre 3D
 
+## [0.20.0] - 2026-12-31
+
+- 🏝️ Ilha tropical 3D no mar (rumo a Fernando de Noronha) e campos de plantação no Agreste, com terrenos externos otimizados para celular.
+- Créditos: "Emerald Island" e "Patchwork Farmland" terrain by vinish.dev (https://vinish.dev/free-3d-models), CC BY 4.0.
+
 ## [0.19.0] - 2026-12-31
 
 - 🛬 Pouso automático em todos os aeroportos: o botão POUSAR AUTO aparece perto de Caruaru, Arcoverde, Serra Talhada, Petrolina e Garanhuns também.

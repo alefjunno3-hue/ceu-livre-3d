@@ -8,7 +8,7 @@ const TERRAIN_RES := 208
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.19.0"
+const APP_VERSION := "0.20.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -135,6 +135,7 @@ func _ready() -> void:
 	_build_caruaru()
 	_build_pernambuco()
 	_build_interior_airports()
+	_build_external_terrains()
 	_build_real_roads()
 	_build_street_buildings()
 	_build_airport()
@@ -3158,3 +3159,23 @@ func _build_interior_airports() -> void:
 			2.0, 2.8, 44.0, _mat(Color(0.92, 0.92, 0.94), 0.6))
 		_sphere(ap, Vector3(spot[0] + 150.0, gy + 46.0, spot[1] - 80.0), 3.4,
 			_emissive(Color(1, 0.35, 0.25), Color(1, 0.25, 0.15), 2.0))
+
+
+func _build_external_terrains() -> void:
+	# Terrenos externos (vinish.dev, CC BY 4.0), otimizados para celular
+	_place_glb("res://assets/ilha.b64", Vector3(5400, -6, -5600), 2.3)
+	_place_glb("res://assets/campos.b64", Vector3(-5400, 30, 2100), 2.6)
+
+
+func _place_glb(path: String, pos: Vector3, scl: float) -> void:
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	var bytes := Marshalls.base64_to_raw(FileAccess.get_file_as_string(path).strip_edges())
+	if doc.append_from_buffer(bytes, "", state) != OK:
+		return
+	var node := doc.generate_scene(state)
+	if node == null:
+		return
+	node.position = pos
+	node.scale = Vector3.ONE * scl
+	add_child(node)

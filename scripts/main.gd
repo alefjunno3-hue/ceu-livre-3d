@@ -8,7 +8,7 @@ const TERRAIN_RES := 192
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.12.0"
+const APP_VERSION := "0.13.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -111,8 +111,8 @@ var download_http: HTTPRequest
 func _ready() -> void:
 	noise.seed = 20261230
 	noise.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
-	noise.frequency = 0.0016
-	noise.fractal_octaves = 4
+	noise.frequency = 0.00135
+	noise.fractal_octaves = 5
 	_parse_args()
 	_load_stats()
 	_build_environment()
@@ -157,40 +157,87 @@ func _parse_args() -> void:
 
 
 # ---------------------------------------------------------------- terreno
+
 func terrain_height(x: float, z: float) -> float:
-	# Arquipélago: soma de ilhas (gaussianas) + ruído fractal.
+	# Topografia melhorada inspirada em dados reais de Pernambuco (SRTM)
+	# Costa baixa, Agreste/Sertão mais alto e com cristas, flattens preservados.
 	var islands := [
-		[0.0, 0.0, 1500.0, 175.0],       # ilha principal
-		[-1750.0, -1200.0, 850.0, 130.0], # ilha do farol
-		[1850.0, -1000.0, 950.0, 145.0],  # ilha das turbinas
-		[-1500.0, 1350.0, 800.0, 95.0],   # ilha das palmeiras
-		[1750.0, 1500.0, 900.0, 110.0],   # baía azul
-		[200.0, -2100.0, 750.0, 85.0],
+		[0.0, 0.0, 1500.0, 160.0],
+		[-1750.0, -1200.0, 850.0, 120.0],
+		[1850.0, -1000.0, 950.0, 135.0],
+		[-1500.0, 1350.0, 800.0, 90.0],
+		[1750.0, 1500.0, 900.0, 105.0],
+		[200.0, -2100.0, 750.0, 80.0],
 	]
-	var h := -22.0
+	var h := -18.0
 	for isl in islands:
 		var dx: float = x - isl[0]
 		var dz: float = z - isl[1]
 		var d2: float = (dx * dx + dz * dz) / (isl[2] * isl[2])
-		h += isl[3] * exp(-d2 * 2.4)
-	var mask: float = clamp((h + 10.0) / 80.0, 0.0, 1.0)
-	h += noise.get_noise_2d(x, z) * 46.0 * mask
-	h += noise.get_noise_2d(x * 3.1 + 500.0, z * 3.1) * 7.0 * mask
-	# Recife (escala ~1:2,5): costa leste, planície urbana, morros a oeste,
-	# rios Capibaribe e Beberibe cortando a cidade.
+		h += isl[3] * exp(-d2 * 2.1)
+	
+	var mask: float = clamp((h + 15.0) / 65.0, 0.0, 1.0)
+	
+	# Ruído multi-escala + ridged (cristas de montanha)
+	var n1 := noise.get_noise_2d(x * 0.9, z * 0.9)
+	var n2 := noise.get_noise_2d(x * 2.3 + 400.0, z * 2.3)
+	var n3 := noise.get_noise_2d(x * 5.2 + 900.0, z * 5.2)
+	var ridged: float = 1.0 - absf(n1)
+	h += n1 * 32.0 * mask
+	h += n2 * 12.0 * mask
+	h += n3 * 3.8 * mask
+	h += ridged * ridged * 22.0 * mask
+	
+	# Blend com Recife realista
 	var recife := _recife_height(x, z)
-	var blend: float = clampf(1.0 - (Vector2(x, z - 150.0).length() - 2350.0) / 750.0, 0.0, 1.0)
+	var blend: float = clampf(1.0 - (Vector2(x, z - 120.0).length() - 2100.0) / 900.0, 0.0, 1.0)
 	blend = blend * blend * (3.0 - 2.0 * blend)
 	h = lerpf(h, recife, blend)
-	# Platô do aeroporto do Recife (Guararapes, pista 18/36)
-	h = _flatten(h, x, z, -380.0, 980.0, 780.0, 8.0)
-	# Agreste pernambucano: planalto seco a oeste, sem mar (Caruaru é interior!)
-	var agreste: float = clampf((-x - 1150.0) / 900.0, 0.0, 1.0)
+	
+	# Aeroporto
+	h = _flatten(h, x, z, -380.0, 980.0, 780.0, 6.0)
+	
+	# Agreste / Planalto da Borborema (elevações reais ~400-800 m, escaladas)
+	var agreste: float = clampf((-x - 950.0) / 1200.0, 0.0, 1.0)
 	agreste = agreste * agreste * (3.0 - 2.0 * agreste)
-	var plateau := 38.0 + noise.get_noise_2d(x * 1.2 + 300.0, z * 1.2) * 26.0
+	var plateau := 48.0 + noise.get_noise_2d(x * 0.75 + 250.0, z * 0.75) * 28.0
+	plateau += (1.0 - abs(noise.get_noise_2d(x * 0.28, z * 0.28))) * 16.0
 	h = lerpf(h, maxf(h, plateau), agreste)
-	# Caruaru, no Agreste (oeste do mapa)
-	h = _flatten(h, x, z, -2350.0, 350.0, 720.0, 38.0)
+	
+	# Caruaru
+	h = _flatten(h, x, z, -2350.0, 350.0, 720.0, 36.0)
+	return h
+
+
+func _recife_height(x: float, z: float) -> float:
+	var land_d := _coast_x(z) - x
+	var t: float = clampf((land_d + 180.0) / 500.0, 0.0, 1.0)
+	t = t * t * (3.0 - 2.0 * t)
+	var h := lerpf(-15.0, 8.0, t)
+	
+	# Morros a oeste (Dois Irmãos, etc.)
+	var west: float = clampf((-x - 100.0) / 1450.0, 0.0, 1.0)
+	var hill_noise := noise.get_noise_2d(x * 1.15, z * 1.15)
+	h += west * west * (42.0 + hill_noise * 32.0 + (1.0 - abs(hill_noise)) * 14.0) * t
+	
+	# Olinda
+	var olinda_d := Vector2(x - 480.0, z + 1180.0).length()
+	h += 55.0 * exp(-olinda_d * olinda_d / (360.0 * 360.0)) * t
+	
+	h += noise.get_noise_2d(x * 2.6 + 700.0, z * 2.6) * 2.8 * t
+	
+	# Rios
+	var rivers := [
+		[[-1750.0, -480.0], [-950.0, -400.0], [-280.0, -310.0], [320.0, -335.0], [780.0, -385.0], [1180.0, -430.0]],
+		[[-1250.0, -980.0], [-520.0, -820.0], [180.0, -660.0], [820.0, -540.0], [1120.0, -470.0]],
+		[[320.0, -335.0], [420.0, 120.0], [560.0, 520.0], [760.0, 760.0]],
+	]
+	for river in rivers:
+		for i in range(river.size() - 1):
+			var d := _dist_to_segment(x, z, river[i][0], river[i][1], river[i + 1][0], river[i + 1][1])
+			var rt: float = clampf((d - 42.0) / 75.0, 0.0, 1.0)
+			rt = rt * rt * (3.0 - 2.0 * rt)
+			h = lerpf(-5.0, h, rt)
 	return h
 
 
@@ -210,32 +257,6 @@ func _dist_to_segment(px: float, pz: float, ax: float, az: float, bx: float, bz:
 	var abz := bz - az
 	var t: float = clampf(((px - ax) * abx + (pz - az) * abz) / maxf(abx * abx + abz * abz, 0.01), 0.0, 1.0)
 	return Vector2(px - (ax + abx * t), pz - (az + abz * t)).length()
-
-
-func _recife_height(x: float, z: float) -> float:
-	var land_d := _coast_x(z) - x
-	var t: float = clampf((land_d + 240.0) / 420.0, 0.0, 1.0)
-	t = t * t * (3.0 - 2.0 * t)
-	var h := lerpf(-20.0, 11.0, t)
-	# Morros a oeste e ao norte (Dois Irmãos, Morro da Conceição, Olinda)
-	var west: float = clampf((-x - 150.0) / 1300.0, 0.0, 1.0)
-	h += west * west * (52.0 + noise.get_noise_2d(x * 1.4, z * 1.4) * 42.0) * t
-	var olinda_d := Vector2(x - 480.0, z + 1180.0).length()
-	h += 58.0 * exp(-olinda_d * olinda_d / (420.0 * 420.0)) * t
-	h += noise.get_noise_2d(x * 3.0 + 700.0, z * 3.0) * 2.6 * t
-	# Rios Capibaribe e Beberibe
-	var rivers := [
-		[[-1750.0, -480.0], [-950.0, -400.0], [-280.0, -310.0], [320.0, -335.0], [780.0, -385.0], [1180.0, -430.0]],
-		[[-1250.0, -980.0], [-520.0, -820.0], [180.0, -660.0], [820.0, -540.0], [1120.0, -470.0]],
-		[[320.0, -335.0], [420.0, 120.0], [560.0, 520.0], [760.0, 760.0]],
-	]
-	for river in rivers:
-		for i in range(river.size() - 1):
-			var d := _dist_to_segment(x, z, river[i][0], river[i][1], river[i + 1][0], river[i + 1][1])
-			var rt: float = clampf((d - 34.0) / 62.0, 0.0, 1.0)
-			rt = rt * rt * (3.0 - 2.0 * rt)
-			h = lerpf(-5.0, h, rt)
-	return h
 
 
 func _flatten(h: float, x: float, z: float, cx: float, cz: float, radius: float, target: float) -> float:
@@ -357,7 +378,7 @@ void fragment() {
 
 func _build_ocean() -> void:
 	var mesh := PlaneMesh.new()
-	mesh.size = Vector2(15000, 15000)
+	mesh.size = Vector2(7600, 15000)
 	mesh.subdivide_width = 96
 	mesh.subdivide_depth = 96
 	var shader := Shader.new()
@@ -408,7 +429,7 @@ void fragment() {
 	mesh.material = mat
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
-	mi.position = Vector3(3200.0, 0.0, 0.0)
+	mi.position = Vector3(4600.0, 0.0, 0.0)
 	mi.name = "Mar"
 	add_child(mi)
 
@@ -3023,7 +3044,7 @@ func _apply_streaming() -> void:
 func _stream_node(node: Node) -> void:
 	if node is MeshInstance3D and node != plane:
 		var mi := node as MeshInstance3D
-		if mi.name != "Mar" and mi.mesh is not PlaneMesh:
+		if mi.name != "Mar" and mi.mesh is not PlaneMesh and mi.get_aabb().size.x < 1500.0:
 			mi.visibility_range_end = 1900.0
 			mi.visibility_range_end_margin = 250.0
 	for child in node.get_children():

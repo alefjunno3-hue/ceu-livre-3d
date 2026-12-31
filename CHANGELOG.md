@@ -1,5 +1,10 @@
 # Novidades do Céu Livre 3D
 
+## [0.13.0] - 2026-12-30
+
+- ⛰️ Topografia melhorada (revisão do Alef): relevo inspirado nos dados reais de Pernambuco — costa baixa, Planalto da Borborema e cristas no Agreste/Sertão, morros do Recife e rios redesenhados.
+- 🌊 Correção: o mar agora fica só no litoral leste — cidade dentro da água nunca mais.
+
 ## [0.12.0] - 2026-12-30
 
 - 🗺️ Minimapa com zoom que acompanha o avião de perto, seta sempre no centro seguindo o rumo.

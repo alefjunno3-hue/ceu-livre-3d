@@ -1,5 +1,9 @@
 # Novidades do Céu Livre 3D
 
+## [0.29.1] - 2026-12-31
+
+- 🛠 Correção: tocar em ✈ AVIÃO (e nos botões da direita) não acelera mais o MOTOR sozinho — a área de toque do acelerador agora é só a trilhinha dele.
+
 ## [0.29.0] - 2026-12-31
 
 - 🧑 Passageiros de verdade: personagens low poly da Synty (POLYGON Starter Pack gratuito) embarcando e desembarcando com malinha, andando e virando para o avião.

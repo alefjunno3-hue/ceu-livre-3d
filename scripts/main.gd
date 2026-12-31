@@ -8,7 +8,7 @@ const TERRAIN_RES := 208
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.29.0"
+const APP_VERSION := "0.29.1"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -1299,9 +1299,9 @@ func _build_hud() -> void:
 	land_button.position = Vector2(-250, 182)
 	land_button.visible = false
 	land_button.pressed.connect(_toggle_autopilot)
-	_make_button(root, "⚙ CONFIG", Vector2(-250, 238), true, func() -> void: _toggle_profile(root))
-	_make_button(root, "🧭 GPS", Vector2(-250, 294), true, func() -> void: _toggle_gps_panel(root))
-	_make_button(root, "✈ AVIÃO", Vector2(-250, 350), true, func() -> void: _toggle_hangar_panel(root))
+	_make_button(root, "⚙ CONFIG", Vector2(-250, 232), true, func() -> void: _toggle_profile(root))
+	_make_button(root, "🧭 GPS", Vector2(-250, 286), true, func() -> void: _toggle_gps_panel(root))
+	_make_button(root, "✈ AVIÃO", Vector2(-250, 340), true, func() -> void: _toggle_hangar_panel(root))
 	_build_splash(root)
 	root.add_child(land_button)
 
@@ -1416,7 +1416,7 @@ func _input(event: InputEvent) -> void:
 				if autopilot:
 					autopilot = false
 					_show_message("Piloto automático desligado — você assumiu!")
-			elif touch.position.x > view.x - 190.0 and touch.position.y > view.y - 340.0 and throttle_touch_id == -1:
+			elif touch.position.x > view.x - 140.0 and touch.position.x < view.x - 36.0 and touch.position.y > view.y - 300.0 and touch.position.y < view.y - 16.0 and throttle_touch_id == -1:
 				throttle_touch_id = touch.index
 				_update_throttle_touch(touch.position, view)
 		else:

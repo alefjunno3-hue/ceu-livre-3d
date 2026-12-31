@@ -8,7 +8,7 @@ const TERRAIN_RES := 208
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.26.4"
+const APP_VERSION := "0.27.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -1288,13 +1288,7 @@ func _build_hud() -> void:
 		camera_mode = (camera_mode + 1) % 3
 		_show_message(["Câmera de perseguição", "Câmera da cabine", "Câmera cinematográfica"][camera_mode]))
 	_make_button(root, "REINICIAR", Vector2(-250, 70), true, func() -> void: _reset_plane())
-	_make_button(root, "DESAFIO", Vector2(-250, 126), true, func() -> void:
-		challenge_active = not challenge_active
-		ring_index = 0
-		for ring in rings:
-			ring.visible = challenge_active
-		_update_ring_highlight()
-		_show_message("Desafio dos anéis: siga o anel dourado!" if challenge_active else "Voo livre: explore o arquipélago!"))
+	_make_button(root, "DESAFIO", Vector2(-250, 126), true, func() -> void: _toggle_challenge_panel(root))
 	land_button = Button.new()
 	land_button.text = "🛬 POUSAR AUTO"
 	land_button.custom_minimum_size = Vector2(196, 50)
@@ -1579,8 +1573,8 @@ func _process(delta: float) -> void:
 		var desired := atan2(horizontal.x, horizontal.y)
 		yaw_angle = lerp_angle(yaw_angle, desired, 1.0 - exp(-0.8 * delta))
 		_show_message("Voltando para Pernambuco…")
-	if plane.global_position.y > 900.0:
-		plane.global_position.y = 900.0
+	if plane.global_position.y > 3000.0:
+		plane.global_position.y = 3000.0
 		pitch_angle = minf(pitch_angle, 0.0)
 	# Colisão com prédios: nada de atravessar!
 	if _hits_building(plane.global_position):
@@ -1837,6 +1831,7 @@ func _setup_screenshot_pose() -> void:
 		9: [Vector3(-380, 40, 1150), 0.0, 0.0, 0.0, Vector3(0, 6, 30), true],
 		10: [Vector3(-380, 70, 1500), 0.0, -0.05, 0.0, Vector3(0, 6, 26), true],
 		11: [Vector3(-6450, 220, 400), 1.57, 0.0, 0.18, Vector3(6, 10, 46), false],
+		12: [Vector3(-380, 110, 610), 0.0, 0.0, 0.0, Vector3(0, 5.5, 24), true],
 	}
 	var pose: Array = poses.get(screenshot_shot, poses[1])
 	plane.global_position = pose[0]
@@ -1852,6 +1847,10 @@ func _setup_screenshot_pose() -> void:
 	camera.look_at(plane.global_position + basis * Vector3(0, 1.2, -26.0), Vector3.UP)
 	camera.fov = 66.0
 	_update_hud()
+	if screenshot_shot == 12:
+		challenge_active = true
+		for ring in rings:
+			ring.visible = true
 	if screenshot_shot == 9:
 		plane.global_position.y = maxf(terrain_height(plane.global_position.x, plane.global_position.z), 0.0) + 3.0
 	var hud := get_node_or_null("HUDLayer")
@@ -3249,8 +3248,8 @@ func _toggle_challenge_panel(root: Control) -> void:
 	if not challenge_panel:
 		challenge_panel = Panel.new()
 		challenge_panel.set_anchors_preset(Control.PRESET_CENTER)
-		challenge_panel.position = Vector2(-300, -230)
-		challenge_panel.size = Vector2(600, 460)
+		challenge_panel.position = Vector2(-300, -320)
+		challenge_panel.size = Vector2(600, 640)
 		challenge_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 		challenge_panel.z_index = 50
 		challenge_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.03, 0.10, 0.20, 0.94), 22))
@@ -3270,6 +3269,11 @@ func _toggle_challenge_panel(root: Control) -> void:
 			["🛫 Decolar e pousar em outra cidade", func() -> void:
 				_set_gps_destination("Garanhuns")
 				_show_message("🛫 Desafio completo: decole do Recife e pouse com segurança em Garanhuns!")],
+			["⏱ Tempo de voo", func() -> void:
+				_show_message("⏱ Desafio: fique o máximo de tempo no ar sem cair!")],
+			["🎯 Pouso preciso no Recife", func() -> void:
+				_set_gps_destination("Aeroporto do Recife")
+				_show_message("🎯 Desafio: pouse com precisão na pista do Recife!")],
 			["✖ Voo livre (sem desafio)", func() -> void:
 				challenge_active = false
 				for ring in rings:

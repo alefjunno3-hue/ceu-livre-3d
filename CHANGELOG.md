@@ -1,5 +1,9 @@
 # Novidades do Céu Livre 3D
 
+## [0.27.0] - 2026-12-31
+
+- 🏆 Correções do Alef integradas: botão DESAFIO agora abre a caixa de desafios de verdade (argolas, viagem, decolar+pousar, tempo de voo, pouso preciso e voo livre) e teto de altitude bem mais alto.
+
 ## [0.26.4] - 2026-12-31
 
 - ⭕ Argolas verticais de verdade (a correção anterior não tinha entrado no código — desculpa, Alef!).

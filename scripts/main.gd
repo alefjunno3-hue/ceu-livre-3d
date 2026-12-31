@@ -3225,3 +3225,93 @@ func _build_kenney_props() -> void:
 	for i in range(14):
 		_place_glb_rot("res://assets/kenney-sedan.b64" if i % 2 == 0 else "res://assets/kenney-taxi.b64",
 			Vector3(-250.0 + (i % 7) * 16.0, 9.2, 820.0 + int(i / 7) * 22.0), 2.2, PI / 2.0)
+
+
+var challenge_panel: Panel
+
+
+func _toggle_challenge_panel(root: Control) -> void:
+	if challenge_panel and challenge_panel.visible:
+		challenge_panel.visible = false
+		return
+	if not challenge_panel:
+		challenge_panel = Panel.new()
+		challenge_panel.set_anchors_preset(Control.PRESET_CENTER)
+		challenge_panel.position = Vector2(-300, -230)
+		challenge_panel.size = Vector2(600, 460)
+		challenge_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.03, 0.10, 0.20, 0.94), 22))
+		root.add_child(challenge_panel)
+		_hud_label(challenge_panel, "🏆 Escolha o desafio", 30, Vector2(36, 18))
+		var options := [
+			["⭕ Argolas douradas", func() -> void:
+				challenge_active = true
+				ring_index = 0
+				for ring in rings:
+					ring.visible = true
+				_update_ring_highlight()
+				_show_message("⭕ Desafio das argolas: passe por dentro dos anéis dourados!")],
+			["🧭 Viagem Recife → Caruaru (130 km)", func() -> void:
+				_set_gps_destination("Caruaru")
+				_show_message("🧭 Desafio da viagem: chegue em Caruaru pelo GPS!")],
+			["🛫 Decolar e pousar em outra cidade", func() -> void:
+				_set_gps_destination("Garanhuns")
+				_show_message("🛫 Desafio completo: decole do Recife e pouse com segurança em Garanhuns!")],
+			["✖ Voo livre (sem desafio)", func() -> void:
+				challenge_active = false
+				for ring in rings:
+					ring.visible = false
+				_show_message("Voo livre: explore Pernambuco!")],
+		]
+		for i in range(options.size()):
+			var btn := Button.new()
+			btn.text = str(options[i][0])
+			btn.position = Vector2(40, 76 + i * 92)
+			btn.size = Vector2(520, 76)
+			btn.custom_minimum_size = Vector2(520, 76)
+			btn.add_theme_font_size_override("font_size", 26)
+			var action: Callable = options[i][1]
+			btn.pressed.connect(func() -> void:
+				action.call()
+				challenge_panel.visible = false)
+			challenge_panel.add_child(btn)
+	challenge_panel.visible = true
+
+
+func _set_gps_destination(dest_name: String) -> void:
+	for i in range(GPS_DESTINATIONS.size()):
+		if str(GPS_DESTINATIONS[i][0]) == dest_name:
+			gps_index = i - 1
+			_cycle_gps()
+			return
+
+
+func _build_airport_life() -> void:
+	# Pessoas andando no pátio + caminhão de apoio (Kenney CC0)
+	_place_glb_rot("res://assets/kenney-truck.b64", Vector3(-272, 9.4, 960), 2.4, 0.8)
+	_place_glb_rot("res://assets/kenney-truck.b64", Vector3(-318, 9.4, 1120), 2.4, -1.9)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var shirt_colors := [Color(0.95, 0.55, 0.1), Color(0.15, 0.45, 0.9), Color(0.9, 0.85, 0.2)]
+	for i in range(10):
+		var person := Node3D.new()
+		person.position = Vector3(rng.randf_range(-330.0, -240.0), 8.8, rng.randf_range(780.0, 1180.0))
+		var shirt := _mat(shirt_colors[i % shirt_colors.size()], 0.8)
+		_box(person, Vector3(0, 1.12, 0), Vector3(0.62, 0.85, 0.36), shirt)
+		_sphere(person, Vector3(0, 1.82, 0), 0.27, _mat(Color(0.72, 0.52, 0.38), 0.7))
+		var limbs: Array = []
+		for side in [-1.0, 1.0]:
+			var leg := Node3D.new()
+			leg.position = Vector3(side * 0.16, 0.82, 0)
+			_box(leg, Vector3(0, -0.40, 0), Vector3(0.24, 0.82, 0.26), _mat(Color(0.15, 0.15, 0.25), 0.85))
+			person.add_child(leg)
+			limbs.append(leg)
+		for side in [-1.0, 1.0]:
+			var arm := Node3D.new()
+			arm.position = Vector3(side * 0.40, 1.48, 0)
+			_box(arm, Vector3(0, -0.34, 0), Vector3(0.19, 0.72, 0.21), shirt)
+			person.add_child(arm)
+			limbs.append(arm)
+		person.scale = Vector3.ONE * 1.3
+		add_child(person)
+		people.append([person, i % 2, (1.0 if i % 3 else -1.0) * rng.randf_range(2.0, 3.2),
+			rng.randf() * TAU, limbs[0], limbs[1], limbs[2], limbs[3], 8.8])

@@ -8,7 +8,7 @@ const TERRAIN_RES := 192
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.10.2"
+const APP_VERSION := "0.11.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -50,14 +50,18 @@ var world_env: Environment
 var exhaust_smoke: GPUParticles3D
 var force_check_feedback := false
 var gps_index := -1
+var building_grid := {}
 var gps_line: Line2D
 var gps_beacon: MeshInstance3D
 var gps_label: Label
 const GPS_DESTINATIONS := [
 	["Marco Zero", 903.0, -386.0], ["Boa Viagem", 920.0, 900.0],
 	["Aeroporto do Recife", -380.0, 980.0], ["Olinda", 560.0, -1180.0],
-	["Caruaru", -2350.0, 350.0], ["Jaboatão", -250.0, 1650.0],
-	["Paulista", 350.0, -1750.0],
+	["Caruaru", -2350.0, 350.0],
+	["Garanhuns", -2050.0, 1750.0], ["Arcoverde", -2750.0, 1050.0],
+	["Serra Talhada", -2950.0, -150.0], ["Petrolina", -2900.0, -1650.0], ["Jaboatão", -250.0, 1650.0],
+	["Paulista", 350.0, -1750.0], ["Garanhuns", -2050.0, 1750.0],
+	["Petrolina", -2900.0, -1650.0],
 ]
 var profile_label: Label
 var accel_smooth := 0.0
@@ -116,6 +120,7 @@ func _ready() -> void:
 	_build_city()
 	_build_metro()
 	_build_caruaru()
+	_build_pernambuco()
 	_build_real_roads()
 	_build_street_buildings()
 	_build_airport()
@@ -440,7 +445,7 @@ func _build_environment() -> void:
 	sun.light_energy = 1.22
 	sun.light_color = Color(1.0, 0.92, 0.80).srgb_to_linear()
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 750.0
+	sun.directional_shadow_max_distance = 420.0
 	sun.shadow_bias = 0.06
 	sun.shadow_normal_bias = 2.5
 	add_child(sun)
@@ -472,6 +477,8 @@ func _box(parent: Node3D, pos: Vector3, size: Vector3, mat: Material, rot := Vec
 	mi.position = pos
 	mi.rotation = rot
 	parent.add_child(mi)
+	if size.y >= 12.0 and size.x >= 12.0 and size.z >= 12.0 and absf(pos.x) + absf(pos.z) > 60.0:
+		_register_building(pos.x, pos.z, maxf(size.x, size.z) * 0.5, pos.y + size.y * 0.5)
 	return mi
 
 
@@ -1516,6 +1523,15 @@ func _process(delta: float) -> void:
 	if plane.global_position.y > 900.0:
 		plane.global_position.y = 900.0
 		pitch_angle = minf(pitch_angle, 0.0)
+	# Colisão com prédios: nada de atravessar!
+	if _hits_building(plane.global_position):
+		crashed = true
+		crash_timer = 2.8
+		_explode()
+		_show_message("💥 Você bateu num prédio! Reiniciando o voo…")
+		_update_camera(delta)
+		_update_hud()
+		return
 	# Colisão com terreno/mar (pouso suave não explode!)
 	vertical_speed = (plane.global_position.y - prev_y) / maxf(delta, 0.001)
 	prev_y = plane.global_position.y
@@ -1975,10 +1991,13 @@ const PLACES := [
 	["Marco Zero", 903.0, -386.0],
 	["Olinda", 560.0, -1180.0],
 	["Jaboatão dos Guararapes", -250.0, 1650.0],
-	["Paulista", 350.0, -1750.0],
+	["Paulista", 350.0, -1750.0], ["Garanhuns", -2050.0, 1750.0],
+	["Petrolina", -2900.0, -1650.0],
 	["Camaragibe", -1250.0, -150.0],
 	["São Lourenço da Mata", -1650.0, -750.0],
 	["Caruaru", -2350.0, 350.0],
+	["Garanhuns", -2050.0, 1750.0], ["Arcoverde", -2750.0, 1050.0],
+	["Serra Talhada", -2950.0, -150.0], ["Petrolina", -2900.0, -1650.0],
 	["Aeroporto do Recife", -380.0, 980.0],
 	["Farol", -1750.0, -1200.0],
 	["Turbinas Eólicas", 1850.0, -1000.0],
@@ -2791,6 +2810,7 @@ func _build_street_buildings() -> void:
 					height *= rng.randf_range(1.3, 2.3)
 				var w := rng.randf_range(15.0, 24.0)
 				transforms.append([pos2.x, gy, pos2.y, w, height, atan2(dir.x, dir.y)])
+				_register_building(pos2.x, pos2.y, w * 0.55, gy + height)
 				colors.append(tints[rng.randi() % tints.size()])
 	if transforms.is_empty():
 		return
@@ -2920,3 +2940,66 @@ func _cycle_gps() -> void:
 	gps_beacon.position = Vector3(dest[1], 360.0, dest[2])
 	if gps_line:
 		gps_line.visible = true
+
+
+# ---------------------------------------------------------------- colisão e cidades de PE
+func _register_building(x: float, z: float, half: float, top: float) -> void:
+	var key := Vector2i(int(floor(x / 120.0)), int(floor(z / 120.0)))
+	if not building_grid.has(key):
+		building_grid[key] = []
+	building_grid[key].append(Vector4(x, z, half, top))
+
+
+func _hits_building(pos: Vector3) -> bool:
+	var cx := int(floor(pos.x / 120.0))
+	var cz := int(floor(pos.z / 120.0))
+	for dx in range(-1, 2):
+		for dz in range(-1, 2):
+			var key := Vector2i(cx + dx, cz + dz)
+			if not building_grid.has(key):
+				continue
+			for b in building_grid[key]:
+				if pos.y < b.w and absf(pos.x - b.x) < b.z and absf(pos.z - b.y) < b.z:
+					return true
+	return false
+
+
+func _build_pernambuco() -> void:
+	# Cidades de Pernambuco nas proporções geográficas (oeste = Sertão,
+	# sul = Garanhuns, noroeste = Petrolina), escala comprimida p/ o jogo.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 818181
+	var root := Node3D.new()
+	root.name = "Pernambuco"
+	add_child(root)
+	var palettes := [
+		_facade_texture(Color(0.93, 0.88, 0.78), Color(0.18, 0.30, 0.44), 81),
+		_facade_texture(Color(0.88, 0.80, 0.68), Color(0.14, 0.26, 0.40), 82),
+	]
+	var cities := [
+		[-2050.0, 1750.0, 7], # Garanhuns (sul)
+		[-2750.0, 1050.0, 6], # Arcoverde
+		[-2950.0, -150.0, 6], # Serra Talhada
+		[-2900.0, -1650.0, 8], # Petrolina (noroeste, rio São Francisco)
+	]
+	for c in cities:
+		for gx in range(int(c[2])):
+			for gz in range(int(c[2])):
+				if rng.randf() < 0.3:
+					continue
+				var x: float = c[0] + (gx - c[2] * 0.5) * 72.0 + rng.randf_range(-8, 8)
+				var z: float = c[1] + (gz - c[2] * 0.5) * 72.0 + rng.randf_range(-8, 8)
+				var gy := terrain_height(x, z)
+				if gy < 2.0:
+					continue
+				var height := rng.randf_range(9.0, 26.0)
+				var w := rng.randf_range(24.0, 40.0)
+				_box(root, Vector3(x, gy + height * 0.5, z), Vector3(w, height, w),
+					palettes[rng.randi() % palettes.size()])
+	# Rodovias ligando o estado
+	var road := _mat(Color(0.15, 0.15, 0.17), 0.95)
+	_road_ribbon(root, [Vector3(-2150, 0, 360), Vector3(-2400, 0, 700),
+		Vector3(-2050, 0, 1750)], 15.0, road) # BR-423 Caruaru-Garanhuns
+	_road_ribbon(root, [Vector3(-2350, 0, 350), Vector3(-2750, 0, 1050)], 15.0, road)
+	_road_ribbon(root, [Vector3(-2750, 0, 1050), Vector3(-2950, 0, -150),
+		Vector3(-2900, 0, -1650)], 15.0, road) # rumo ao Sertão/Petrolina

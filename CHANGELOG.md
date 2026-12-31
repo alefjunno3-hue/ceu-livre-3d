@@ -1,5 +1,11 @@
 # Novidades do Céu Livre 3D
 
+## [0.11.0] - 2026-12-30
+
+- 💥 Colisão com prédios: o avião não atravessa mais os edifícios — bateu, explodiu.
+- ⚡ Performance: sombras mais curtas e anti-aliasing desligado para o jogo parar de travar no celular.
+- 🗺️ Mais Pernambuco no mapa: Garanhuns, Arcoverde, Serra Talhada e Petrolina, com as rodovias ligando (proporções geográficas reais, escala comprimida para o voo caber no jogo).
+
 ## [0.10.2] - 2026-12-30
 
 - 🛫 O avião agora começa parado na cabeceira da pista do Aeroporto do Recife: você acelera o MOTOR e decola quando quiser.

@@ -1,5 +1,9 @@
 # Novidades do Céu Livre 3D
 
+## [0.16.2] - 2026-12-31
+
+- ⚡ Correção: o jogo travava na tela inicial carregando o mapa grande — terreno otimizado para abrir rápido no celular.
+
 ## [0.16.1] - 2026-12-31
 
 - 🌍 Correção: o limite invisível do mundo antigo prendia o avião no Recife — agora dá para sair e viajar por Pernambuco inteiro.

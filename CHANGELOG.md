@@ -1,5 +1,9 @@
 # Novidades do Céu Livre 3D
 
+## [0.25.0] - 2026-12-31
+
+- 🏢 Aeroportos de Pernambuco detalhados: terminal do Guararapes com telhado curvo, torre e fingers; terminais com letreiro em Caruaru, Petrolina, Garanhuns, Arcoverde e Serra Talhada.
+
 ## [0.24.1] - 2026-12-31
 
 - ✈️ Tráfego aéreo: avião autônomo decolando e pousando no Recife em ciclo, aviões cruzando o céu e alerta de pista ocupada (sem impedir seu pouso — o risco é seu!).

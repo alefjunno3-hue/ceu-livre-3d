@@ -8,7 +8,7 @@ const TERRAIN_RES := 208
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.24.1"
+const APP_VERSION := "0.25.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -3406,3 +3406,54 @@ func _build_cockpit() -> void:
 	for i in range(4):
 		_cylinder(plane, Vector3(-0.55 + i * 0.37, 0.62, -1.64), 0.13, 0.13, 0.04,
 			_emissive(Color(0.2, 0.8, 0.9), Color(0.1, 0.6, 0.8), 1.2))
+
+
+func _airport_sign(parent: Node3D, text: String, pos: Vector3, size_px: int) -> void:
+	var label := Label3D.new()
+	label.text = text
+	label.font_size = size_px
+	label.modulate = Color(1, 1, 1)
+	label.outline_size = 12
+	label.outline_modulate = Color(0.02, 0.15, 0.35)
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.position = pos
+	parent.add_child(label)
+
+
+func _detailed_terminal(cx: float, cz: float, base_y: float, city: String, big: bool) -> void:
+	var root := Node3D.new()
+	root.position = Vector3(cx, base_y, cz)
+	add_child(root)
+	var w := 220.0 if big else 120.0
+	var glass := _mat(Color(0.25, 0.55, 0.75), 0.15)
+	var concrete := _mat(Color(0.88, 0.87, 0.84), 0.7)
+	# Terminal com fachada de vidro
+	_box(root, Vector3(0, 14, 0), Vector3(w, 28, 46), glass)
+	_box(root, Vector3(0, 3, 0), Vector3(w + 8, 6, 54), concrete)
+	# Telhado curvo (segmentos)
+	for i in range(7):
+		var k := (i - 3) / 3.0
+		var seg := _box(root, Vector3(0, 30.0 + (1.0 - k * k) * 7.0, k * 30.0),
+			Vector3(w + 16, 2.2, 11), _mat(Color(0.75, 0.78, 0.82), 0.35))
+		seg.rotation.x = -k * 0.42
+	# Fingers / jetways
+	var fingers := 5 if big else 2
+	for i in range(fingers):
+		var fx := -w * 0.38 + i * (w * 0.76 / maxf(1.0, fingers - 1))
+		_box(root, Vector3(fx, 9, -42), Vector3(7, 6, 42), concrete)
+		_box(root, Vector3(fx, 6, -60), Vector3(9, 12, 8), glass)
+	# Torre de controle
+	var tx := w * 0.62
+	_cylinder(root, Vector3(tx, 26, 10), 5.0, 7.0, 52, concrete)
+	_cylinder(root, Vector3(tx, 56, 10), 10.0, 8.0, 9, glass)
+	_cylinder(root, Vector3(tx, 62, 10), 11.0, 11.0, 2.5, _mat(Color(0.2, 0.2, 0.25), 0.6))
+	_airport_sign(root, city, Vector3(0, 44, 0), 220 if big else 170)
+
+
+func _build_detailed_airports() -> void:
+	_detailed_terminal(-150, 980, 8.6, "AEROPORTO DO RECIFE · GUARARAPES", true)
+	_detailed_terminal(-6180, 400, 36, "AEROPORTO DE CARUARU", false)
+	_detailed_terminal(-10980, -6800, 36, "AEROPORTO DE PETROLINA", false)
+	_detailed_terminal(-4380, 6800, 36, "AEROPORTO DE GARANHUNS", false)
+	_detailed_terminal(-8980, 2600, 36, "AEROPORTO DE ARCOVERDE", false)
+	_detailed_terminal(-10380, -600, 36, "AEROPORTO DE SERRA TALHADA", false)

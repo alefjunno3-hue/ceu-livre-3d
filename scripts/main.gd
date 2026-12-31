@@ -8,7 +8,7 @@ const TERRAIN_RES := 208
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.26.2"
+const APP_VERSION := "0.26.3"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -990,7 +990,11 @@ func _build_rings() -> void:
 		ring.mesh = mesh
 		ring.position = points[i]
 		var next_p: Vector3 = points[(i + 1) % points.size()]
-		ring.look_at_from_position(points[i], next_p, Vector3.UP)
+		var dir := (next_p - points[i])
+		dir.y = 0.0
+		dir = dir.normalized()
+		var side := Vector3.UP.cross(dir).normalized()
+		ring.transform.basis = Basis(side, dir, -Vector3.UP)
 		ring.visible = false
 		add_child(ring)
 		rings.append(ring)

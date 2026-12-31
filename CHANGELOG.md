@@ -1,5 +1,9 @@
 # Novidades do Céu Livre 3D
 
+## [0.26.3] - 2026-12-31
+
+- ⭕ Argolas verticais de verdade (a correção anterior não tinha entrado no código — desculpa, Alef!).
+
 ## [0.26.2] - 2026-12-31
 
 - ⭕ Argola cumprida desaparece; caixa de desafios estável na frente da tela.

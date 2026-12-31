@@ -1,5 +1,9 @@
 # Novidades do Céu Livre 3D
 
+## [0.26.0] - 2026-12-31
+
+- 🏢 Modelo real do Aeroporto do Recife/Guararapes importado do 3D Warehouse (autor Sam) e modelo real do aeroporto de Petrolina (autor biel), convertidos para o jogo.
+
 ## [0.25.1] - 2026-12-31
 
 - ⭕ Argolas finalmente na vertical, alinhadas ao rumo do voo.

@@ -8,7 +8,7 @@ const TERRAIN_RES := 208
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.25.1"
+const APP_VERSION := "0.26.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -3458,9 +3458,11 @@ func _detailed_terminal(cx: float, cz: float, base_y: float, city: String, big: 
 
 
 func _build_detailed_airports() -> void:
-	_detailed_terminal(-150, 980, 8.6, "AEROPORTO DO RECIFE · GUARARAPES", true)
+	_place_glb_rot("res://assets/guararapes.b64", Vector3(-110, 8.6, 980), 0.55, 0.0)
+	_airport_sign(self, "AEROPORTO DO RECIFE · GUARARAPES", Vector3(-110, 52, 980), 220)
 	_detailed_terminal(-6180, 400, 36, "AEROPORTO DE CARUARU", false)
-	_detailed_terminal(-10980, -6800, 36, "AEROPORTO DE PETROLINA", false)
+	_place_glb_rot("res://assets/petrolina-aero.b64", Vector3(-10980, 38.5, -6800), 0.8, 0.0)
+	_airport_sign(self, "AEROPORTO DE PETROLINA", Vector3(-10980, 62, -6800), 170)
 	_detailed_terminal(-4380, 6800, 36, "AEROPORTO DE GARANHUNS", false)
 	_detailed_terminal(-8980, 2600, 36, "AEROPORTO DE ARCOVERDE", false)
 	_detailed_terminal(-10380, -600, 36, "AEROPORTO DE SERRA TALHADA", false)

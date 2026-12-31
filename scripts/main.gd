@@ -8,7 +8,7 @@ const TERRAIN_RES := 208
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.22.0"
+const APP_VERSION := "0.22.1"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -3106,8 +3106,8 @@ func _toggle_gps_panel(root: Control) -> void:
 	if not gps_panel:
 		gps_panel = Panel.new()
 		gps_panel.set_anchors_preset(Control.PRESET_CENTER)
-		gps_panel.position = Vector2(-190, -300)
-		gps_panel.size = Vector2(380, 600)
+		gps_panel.position = Vector2(-330, -260)
+		gps_panel.size = Vector2(660, 520)
 		gps_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.03, 0.10, 0.20, 0.94), 22))
 		root.add_child(gps_panel)
 		_hud_label(gps_panel, "🧭 Para onde você vai?", 30, Vector2(36, 18))
@@ -3116,19 +3116,20 @@ func _toggle_gps_panel(root: Control) -> void:
 			var idx := i
 			var btn := Button.new()
 			btn.text = "📍 " + str(GPS_DESTINATIONS[i][0])
-			btn.position = Vector2(30, y)
-			btn.custom_minimum_size = Vector2(320, 48)
-			btn.add_theme_font_size_override("font_size", 24)
+			btn.position = Vector2(24 + (i % 2) * 316, 70 + int(i / 2) * 62)
+			btn.size = Vector2(300, 52)
+			btn.custom_minimum_size = Vector2(300, 52)
+			btn.add_theme_font_size_override("font_size", 23)
 			btn.pressed.connect(func() -> void:
 				gps_index = idx - 1
 				_cycle_gps()
 				gps_panel.visible = false)
 			gps_panel.add_child(btn)
-			y += 56.0
 		var off := Button.new()
 		off.text = "✖ Desligar GPS"
-		off.position = Vector2(30, y)
-		off.custom_minimum_size = Vector2(320, 48)
+		off.position = Vector2(180, 452)
+		off.size = Vector2(300, 52)
+		off.custom_minimum_size = Vector2(300, 52)
 		off.add_theme_font_size_override("font_size", 24)
 		off.pressed.connect(func() -> void:
 			gps_index = GPS_DESTINATIONS.size() - 1

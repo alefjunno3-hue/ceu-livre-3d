@@ -1,5 +1,9 @@
 # Novidades do Céu Livre 3D
 
+## [0.22.1] - 2026-12-31
+
+- 🧭 GPS corrigido: destinos em duas colunas, todas as cidades visíveis e clicáveis na tela.
+
 ## [0.22.0] - 2026-12-31
 
 - 🌴 Modelos Kenney (CC0): palmeiras na orla de Boa Viagem, árvores, prédio comercial e carros de verdade estacionados.

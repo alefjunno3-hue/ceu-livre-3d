@@ -1,5 +1,10 @@
 # Novidades do Céu Livre 3D
 
+## [0.17.0] - 2026-12-31
+
+- 🛬 Aeroportos no interior: pistas de pouso em Caruaru, Arcoverde, Serra Talhada, Petrolina e Garanhuns, com terminal e torre.
+- 🌍 Limite do mundo retangular: Petrolina e o Sertão inteiro dentro da área de voo, sem ser obrigado a voltar.
+
 ## [0.16.2] - 2026-12-31
 
 - ⚡ Correção: o jogo travava na tela inicial carregando o mapa grande — terreno otimizado para abrir rápido no celular.

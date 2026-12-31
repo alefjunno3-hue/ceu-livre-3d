@@ -8,7 +8,7 @@ const TERRAIN_RES := 208
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.16.2"
+const APP_VERSION := "0.17.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -127,6 +127,7 @@ func _ready() -> void:
 	_build_metro()
 	_build_caruaru()
 	_build_pernambuco()
+	_build_interior_airports()
 	_build_real_roads()
 	_build_street_buildings()
 	_build_airport()
@@ -210,6 +211,9 @@ func terrain_height(x: float, z: float) -> float:
 	
 	# Caruaru
 	h = _flatten(h, x, z, -7000.0, 400.0, 900.0, 36.0)
+	for ap in [[-6400.0, 400.0], [-9200.0, 2600.0], [-10600.0, -600.0],
+			[-11200.0, -6800.0], [-4600.0, 6800.0]]:
+		h = _flatten(h, x, z, ap[0], ap[1], 620.0, 36.0)
 	return h
 
 
@@ -1547,7 +1551,7 @@ func _process(delta: float) -> void:
 	plane.global_position += velocity * delta
 	# Limites do mundo e teto
 	var horizontal := Vector2(plane.global_position.x, plane.global_position.z)
-	if horizontal.length() > 12400.0:
+	if absf(horizontal.x) > 12600.0 or absf(horizontal.y) > 12600.0:
 		var desired := atan2(horizontal.x, horizontal.y)
 		yaw_angle = lerp_angle(yaw_angle, desired, 1.0 - exp(-0.8 * delta))
 		_show_message("Voltando para Pernambuco…")
@@ -3104,3 +3108,28 @@ func _toggle_gps_panel(root: Control) -> void:
 			gps_panel.visible = false)
 		gps_panel.add_child(off)
 	gps_panel.visible = true
+
+
+func _build_interior_airports() -> void:
+	# Pistas no interior (pedido do Alef: chegou e não tinha onde pousar!)
+	var spots := [
+		[-6400.0, 400.0], [-9200.0, 2600.0], [-10600.0, -600.0],
+		[-11200.0, -6800.0], [-4600.0, 6800.0],
+	]
+	for spot in spots:
+		var ap := Node3D.new()
+		add_child(ap)
+		var gy := terrain_height(spot[0], spot[1])
+		_box(ap, Vector3(spot[0], gy + 0.4, spot[1]), Vector3(46, 0.8, 760),
+			_mat(Color(0.20, 0.20, 0.22), 0.9))
+		_box(ap, Vector3(spot[0], gy + 0.85, spot[1]), Vector3(2.2, 0.1, 700),
+			_mat(Color(0.95, 0.95, 0.95), 0.7))
+		for i in range(10):
+			_box(ap, Vector3(spot[0], gy + 0.9, spot[1] - 320.0 + i * 70.0),
+				Vector3(16, 0.1, 3.0), _mat(Color(0.95, 0.85, 0.15), 0.7))
+		_box(ap, Vector3(spot[0] + 90.0, gy + 7.0, spot[1]), Vector3(60, 14, 90),
+			_facade_texture(Color(0.88, 0.86, 0.82), Color(0.18, 0.32, 0.48), 91))
+		_cylinder(ap, Vector3(spot[0] + 150.0, gy + 22.0, spot[1] - 80.0),
+			2.0, 2.8, 44.0, _mat(Color(0.92, 0.92, 0.94), 0.6))
+		_sphere(ap, Vector3(spot[0] + 150.0, gy + 46.0, spot[1] - 80.0), 3.4,
+			_emissive(Color(1, 0.35, 0.25), Color(1, 0.25, 0.15), 2.0))

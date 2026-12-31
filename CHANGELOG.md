@@ -1,5 +1,11 @@
 # Novidades do Céu Livre 3D
 
+## [0.30.0] - 2026-12-31
+
+- 🤣 Correção: avião não voa mais de ré — orientação dos modelos do hangar arrumada e câmera da cabine ajustada.
+- ✈ Hangar com 8 aviões: esportivo, Cessna Caravan, Airbus A320, Boeing 737, Concorde, jato executivo G650, caça F-16 e Spitfire clássico (modelos CC0 zuujis).
+- 🎮 Novos controles: 🛑 FREIO, 🪂 FLAP (pouso lento) e 🚀 TURBO.
+
 ## [0.29.1] - 2026-12-31
 
 - 🛠 Correção: tocar em ✈ AVIÃO (e nos botões da direita) não acelera mais o MOTOR sozinho — a área de toque do acelerador agora é só a trilhinha dele.

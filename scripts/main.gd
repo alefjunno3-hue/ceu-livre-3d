@@ -8,7 +8,7 @@ const TERRAIN_RES := 208
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.29.1"
+const APP_VERSION := "0.30.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -33,6 +33,9 @@ var exploded := false
 var shake := 0.0
 var flash_light: OmniLight3D
 var autopilot := false
+var flap_on := false
+var turbo_on := false
+var brake_on := false
 var autopilot_phase := 0
 var on_ground := false
 var prev_y := 0.0
@@ -1302,6 +1305,29 @@ func _build_hud() -> void:
 	_make_button(root, "⚙ CONFIG", Vector2(-250, 232), true, func() -> void: _toggle_profile(root))
 	_make_button(root, "🧭 GPS", Vector2(-250, 286), true, func() -> void: _toggle_gps_panel(root))
 	_make_button(root, "✈ AVIÃO", Vector2(-250, 340), true, func() -> void: _toggle_hangar_panel(root))
+	var ctrl_defs := [["🛑 FREIO", "brake"], ["🪂 FLAP", "flap"], ["🚀 TURBO", "turbo"]]
+	for ci in range(3):
+		var cb := Button.new()
+		cb.text = str(ctrl_defs[ci][0])
+		cb.custom_minimum_size = Vector2(150, 54)
+		cb.size = Vector2(150, 54)
+		cb.add_theme_font_size_override("font_size", 22)
+		cb.add_theme_stylebox_override("normal", _panel_style(Color(0.04, 0.12, 0.22, 0.62), 16))
+		cb.add_theme_stylebox_override("pressed", _panel_style(Color(0.88, 0.20, 0.22, 0.85), 16))
+		cb.set_anchors_preset(Control.PRESET_BOTTOM_RIGHT)
+		cb.position = Vector2(-660 + ci * 162, -74)
+		var kind := str(ctrl_defs[ci][1])
+		cb.pressed.connect(func() -> void:
+			if kind == "brake":
+				brake_on = not brake_on
+				_show_message("🛑 Freio " + ("acionado" if brake_on else "solto"))
+			elif kind == "flap":
+				flap_on = not flap_on
+				_show_message("🪂 Flap " + ("baixo — pouso lento" if flap_on else "recolhido"))
+			else:
+				turbo_on = not turbo_on
+				_show_message("🚀 Turbo " + ("LIGADO!" if turbo_on else "desligado")))
+		root.add_child(cb)
 	_build_splash(root)
 	root.add_child(land_button)
 
@@ -1547,11 +1573,17 @@ func _process(delta: float) -> void:
 		roll_angle = lerpf(roll_angle, 0.0, 1.0 - exp(-1.7 * delta))
 	yaw_angle -= sin(roll_angle) * 0.85 * delta * clampf(46.0 / maxf(speed, 18.0), 0.55, 1.5)
 	var target_speed := 16.0 + throttle * 76.0
+	if turbo_on:
+		target_speed *= 1.8
+	if flap_on:
+		target_speed *= 0.62
+	if brake_on:
+		target_speed = minf(target_speed, 14.0)
 	var viagem := gps_index >= 0 and gps_total_real_km > 60.0 and plane.global_position.y > 110.0
 	if viagem:
 		target_speed *= 5.0 # cruzeiro de viagem longa (Recife-Caruaru = 130 km!)
 	speed = lerpf(speed, target_speed, 1.0 - exp(-0.45 * delta))
-	speed = clampf(speed - sin(pitch_angle) * 20.0 * delta, 11.0, 480.0 if viagem else 108.0)
+	speed = clampf(speed - sin(pitch_angle) * 20.0 * delta, 11.0, 480.0 if viagem else (190.0 if turbo_on else 108.0))
 	if speed < 24.0 and pitch_angle > 0.25:
 		pitch_angle -= 0.8 * delta # estol: o nariz cai
 	var basis := _plane_basis()
@@ -1559,7 +1591,7 @@ func _process(delta: float) -> void:
 	var velocity := -basis.z * speed
 	# Sustentação: depende da velocidade e do ângulo de ataque.
 	# Devagar ou com nariz alto demais, o avião afunda (gravidade vence o lift).
-	var lift_ratio := clampf(speed / 52.0, 0.0, 1.18) * (1.0 - absf(pitch_angle) * 0.38)
+	var lift_ratio := clampf(speed / (38.0 if flap_on else 52.0), 0.0, 1.18) * (1.0 - absf(pitch_angle) * 0.38)
 	velocity.y += (lift_ratio - 1.0) * 10.0
 	# Efeito solo: perto do chão, um colchão de ar amortece a descida (flare natural)
 	var ground_below := maxf(terrain_height(plane.global_position.x, plane.global_position.z), 0.0)
@@ -1741,7 +1773,7 @@ func _update_camera(delta: float) -> void:
 	plane.visible = not exploded
 	var basis := _plane_basis()
 	if camera_mode == 1:
-		camera.global_position = plane.global_position + basis * Vector3(0, 1.25, -1.1)
+		camera.global_position = plane.global_position + basis * Vector3(0, 2.1, -2.6)
 		camera.look_at(camera.global_position - basis.z * 60.0 + Vector3(0, 1.0, 0), basis.y)
 		camera.fov = 72.0
 	elif camera_mode == 2:
@@ -1835,6 +1867,7 @@ func _setup_screenshot_pose() -> void:
 		11: [Vector3(-6450, 220, 400), 1.57, 0.0, 0.18, Vector3(6, 10, 46), false],
 		12: [Vector3(-380, 110, 610), 0.0, 0.0, 0.0, Vector3(0, 5.5, 24), true],
 		13: [Vector3(-380, 11, 1300), 0.0, 0.0, 0.0, Vector3(14, 6, 20), true],
+		14: [Vector3(-380, 60, 1100), 0.0, 0.0, 0.0, Vector3(0, 7, 34), true],
 	}
 	var pose: Array = poses.get(screenshot_shot, poses[1])
 	plane.global_position = pose[0]
@@ -1850,6 +1883,8 @@ func _setup_screenshot_pose() -> void:
 	camera.look_at(plane.global_position + basis * Vector3(0, 1.2, -26.0), Vector3.UP)
 	camera.fov = 66.0
 	_update_hud()
+	if screenshot_shot == 14:
+		_set_plane_model("res://assets/a320.b64")
 	if screenshot_shot == 13:
 		for i in range(6):
 			_spawn_passenger(plane.global_position + Vector3(8.0, -2.2, -8.0 + i * 3.2), Color.from_hsv(i / 6.0, 0.8, 0.9))
@@ -3509,17 +3544,18 @@ func _toggle_hangar_panel(root: Control) -> void:
 		root.add_child(hangar_panel)
 		_hud_label(hangar_panel, "✈ Escolha seu avião", 30, Vector2(36, 18))
 		var options := [
-			["🛩 Esportivo vermelho (padrão)", ""],
-			["🛫 Cessna Caravan (passageiros)", "res://assets/c208b.b64"],
-			["✈ Airbus A320 (jato)", "res://assets/a320.b64"],
+			["🛩 Esportivo", ""], ["🛫 Cessna Caravan", "res://assets/c208b.b64"],
+			["✈ Airbus A320", "res://assets/a320.b64"], ["✈ Boeing 737", "res://assets/b738.b64"],
+			["🚀 Concorde", "res://assets/concorde.b64"], ["🛩 Jato executivo G650", "res://assets/g650.b64"],
+			["🛩 Caça F-16", "res://assets/f16.b64"], ["🛩 Spitfire clássico", "res://assets/spitfire.b64"],
 		]
 		for i in range(options.size()):
 			var btn := Button.new()
 			btn.text = str(options[i][0])
-			btn.position = Vector2(40, 86 + i * 110)
-			btn.size = Vector2(520, 92)
-			btn.custom_minimum_size = Vector2(520, 92)
-			btn.add_theme_font_size_override("font_size", 27)
+			btn.position = Vector2(28 + (i % 2) * 282, 86 + (i / 2) * 104)
+			btn.size = Vector2(262, 90)
+			btn.custom_minimum_size = Vector2(262, 90)
+			btn.add_theme_font_size_override("font_size", 23)
 			var path := str(options[i][1])
 			btn.pressed.connect(func() -> void:
 				_set_plane_model(path)
@@ -3540,8 +3576,13 @@ func _set_plane_model(path: String) -> void:
 		return
 	plane_model_node = _load_glb_node(path)
 	if plane_model_node:
-		plane_model_node.scale = Vector3.ONE * (0.55 if path.contains("a320") else 0.85)
-		plane_model_node.rotation.y = PI
+		var scales := {"a320": 0.55, "b738": 0.55, "concorde": 0.5, "g650": 0.7, "f16": 0.8, "spitfire": 0.9, "c208b": 0.85}
+		var scl := 0.85
+		for k in scales:
+			if path.contains(k):
+				scl = scales[k]
+		plane_model_node.scale = Vector3.ONE * scl
+		plane_model_node.rotation.y = 0.0
 		plane.add_child(plane_model_node)
 		_show_message("✈ Novo avião na pista! Acelere o MOTOR.")
 

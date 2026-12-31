@@ -3,12 +3,12 @@ extends Node3D
 ## O mundo inteiro é gerado por código (terreno, mar, cidade, aeroporto),
 ## o que mantém o repositório leve e facilita expandir o mapa depois.
 
-const WORLD_SIZE := 6400.0
-const TERRAIN_RES := 192
+const WORLD_SIZE := 25600.0
+const TERRAIN_RES := 320
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.15.0"
+const APP_VERSION := "0.16.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -64,9 +64,9 @@ var gps_label: Label
 const GPS_DESTINATIONS := [
 	["Marco Zero", 903.0, -386.0], ["Boa Viagem", 920.0, 900.0],
 	["Aeroporto do Recife", -380.0, 980.0], ["Olinda", 560.0, -1180.0],
-	["Caruaru", -1800.0, 100.0], ["Garanhuns", -1200.0, 2400.0],
-	["Arcoverde", -2750.0, 1050.0], ["Serra Talhada", -2950.0, -150.0],
-	["Petrolina", -2900.0, -1650.0], ["Jaboatão", -250.0, 1650.0],
+	["Caruaru", -7000.0, 400.0], ["Garanhuns", -5200.0, 6800.0],
+	["Arcoverde", -9800.0, 2600.0], ["Serra Talhada", -11200.0, -600.0],
+	["Petrolina", -11800.0, -6800.0], ["Jaboatão", -250.0, 1650.0],
 	["Paulista", 350.0, -1750.0],
 ]
 var profile_label: Label
@@ -202,14 +202,14 @@ func terrain_height(x: float, z: float) -> float:
 	h = _flatten(h, x, z, -380.0, 980.0, 780.0, 6.0)
 	
 	# Agreste / Planalto da Borborema (elevações reais ~400-800 m, escaladas)
-	var agreste: float = clampf((-x - 950.0) / 1200.0, 0.0, 1.0)
+	var agreste: float = clampf((-x - 2200.0) / 2600.0, 0.0, 1.0)
 	agreste = agreste * agreste * (3.0 - 2.0 * agreste)
 	var plateau := 48.0 + noise.get_noise_2d(x * 0.75 + 250.0, z * 0.75) * 28.0
 	plateau += (1.0 - abs(noise.get_noise_2d(x * 0.28, z * 0.28))) * 16.0
 	h = lerpf(h, maxf(h, plateau), agreste)
 	
 	# Caruaru
-	h = _flatten(h, x, z, -1800.0, 100.0, 650.0, 36.0)
+	h = _flatten(h, x, z, -7000.0, 400.0, 900.0, 36.0)
 	return h
 
 
@@ -362,7 +362,7 @@ void fragment() {
 	vec3 urban_col = mix(vec3(0.50, 0.48, 0.45), vec3(0.34, 0.34, 0.35), street * 0.7);
 	urban_col *= 0.82 + detail * 0.36;
 	col = mix(col, urban_col, urban_mask * 0.92);
-	float caatinga = smoothstep(-900.0, -1600.0, world_pos.x);
+	float caatinga = smoothstep(-2600.0, -5200.0, world_pos.x);
 	col = mix(col, vec3(0.52, 0.44, 0.24) * (0.82 + detail * 0.36), caatinga * 0.75);
 	float slope = 1.0 - normal_w.y;
 	col = mix(col, vec3(0.32, 0.29, 0.27), smoothstep(0.28, 0.55, slope) * 0.8);
@@ -1525,9 +1525,9 @@ func _process(delta: float) -> void:
 	var target_speed := 16.0 + throttle * 76.0
 	var viagem := gps_index >= 0 and gps_total_real_km > 60.0 and plane.global_position.y > 110.0
 	if viagem:
-		target_speed *= 2.6 # cruzeiro de viagem longa (Recife-Caruaru = 130 km!)
+		target_speed *= 5.0 # cruzeiro de viagem longa (Recife-Caruaru = 130 km!)
 	speed = lerpf(speed, target_speed, 1.0 - exp(-0.45 * delta))
-	speed = clampf(speed - sin(pitch_angle) * 20.0 * delta, 11.0, 260.0 if viagem else 108.0)
+	speed = clampf(speed - sin(pitch_angle) * 20.0 * delta, 11.0, 480.0 if viagem else 108.0)
 	if speed < 24.0 and pitch_angle > 0.25:
 		pitch_angle -= 0.8 * delta # estol: o nariz cai
 	var basis := _plane_basis()
@@ -1755,16 +1755,16 @@ func _update_hud() -> void:
 	else:
 		hud_score.text = "★ %d   Exploração livre" % score
 	if minimap_marker:
-		var mx := (plane.global_position.x + 3200.0) / 6400.0 * 756.0
-		var my := (plane.global_position.z + 3200.0) / 6400.0 * 756.0
+		var mx := (plane.global_position.x + 12800.0) / 25600.0 * 756.0
+		var my := (plane.global_position.z + 12800.0) / 25600.0 * 756.0
 		if minimap_world:
 			minimap_world.position = Vector2(126.0 - mx, 126.0 - my)
 		minimap_marker.position = Vector2(126.0 - 9.0, 126.0 - 13.0)
 		minimap_marker.rotation = -yaw_angle
 		if gps_index >= 0 and gps_line and gps_line.visible:
 			var dest: Array = GPS_DESTINATIONS[gps_index]
-			var dx := (float(dest[1]) + 3200.0) / 6400.0 * 756.0
-			var dy := (float(dest[2]) + 3200.0) / 6400.0 * 756.0
+			var dx := (float(dest[1]) + 12800.0) / 25600.0 * 756.0
+			var dy := (float(dest[2]) + 12800.0) / 25600.0 * 756.0
 			# Rota em L estilo GTA: primeiro leste-oeste, depois norte-sul
 			gps_line.points = PackedVector2Array([Vector2(mx, my), Vector2(dx, my), Vector2(dx, dy)])
 			var dist_game := Vector2(plane.global_position.x - float(dest[1]),
@@ -1801,7 +1801,7 @@ func _setup_screenshot_pose() -> void:
 		8: [Vector3(938, 34, 1280), 0.0, -0.06, 0.0, Vector3(6, 8, 40), true],
 		9: [Vector3(-380, 40, 1150), 0.0, 0.0, 0.0, Vector3(0, 6, 30), true],
 		10: [Vector3(-380, 70, 1500), 0.0, -0.05, 0.0, Vector3(0, 6, 26), true],
-		11: [Vector3(-1900, 190, 350), 1.57, 0.0, 0.18, Vector3(6, 10, 46), false],
+		11: [Vector3(-6450, 220, 400), 1.57, 0.0, 0.18, Vector3(6, 10, 46), false],
 	}
 	var pose: Array = poses.get(screenshot_shot, poses[1])
 	plane.global_position = pose[0]
@@ -2025,13 +2025,13 @@ const PLACES := [
 	["Marco Zero", 903.0, -386.0],
 	["Olinda", 560.0, -1180.0],
 	["Jaboatão dos Guararapes", -250.0, 1650.0],
-	["Paulista", 350.0, -1750.0], ["Garanhuns", -1200.0, 2400.0],
-	["Petrolina", -2900.0, -1650.0],
+	["Paulista", 350.0, -1750.0], ["Garanhuns", -5200.0, 6800.0],
+	["Petrolina", -11800.0, -6800.0],
 	["Camaragibe", -1250.0, -150.0],
 	["São Lourenço da Mata", -1650.0, -750.0],
-	["Caruaru", -1800.0, 100.0],
-	["Garanhuns", -1200.0, 2400.0], ["Arcoverde", -2750.0, 1050.0],
-	["Serra Talhada", -2950.0, -150.0], ["Petrolina", -2900.0, -1650.0],
+	["Caruaru", -7000.0, 400.0],
+	["Garanhuns", -5200.0, 6800.0], ["Arcoverde", -9800.0, 2600.0],
+	["Serra Talhada", -11200.0, -600.0], ["Petrolina", -11800.0, -6800.0],
 	["Aeroporto do Recife", -380.0, 980.0],
 	["Farol", -1750.0, -1200.0],
 	["Turbinas Eólicas", 1850.0, -1000.0],
@@ -2083,8 +2083,8 @@ func _build_minimap(root: Control) -> void:
 		minimap_world.add_child(map_rect)
 	for place in PLACES:
 		var marker := Panel.new()
-		marker.position = Vector2((place[1] + 3200.0) / 6400.0 * 756.0 - 5.0,
-			(place[2] + 3200.0) / 6400.0 * 756.0 - 5.0)
+		marker.position = Vector2((place[1] + 12800.0) / 25600.0 * 756.0 - 5.0,
+			(place[2] + 12800.0) / 25600.0 * 756.0 - 5.0)
 		marker.size = Vector2(11, 11)
 		marker.add_theme_stylebox_override("panel", _panel_style(Color(1.0, 0.82, 0.15), 6))
 		minimap_world.add_child(marker)
@@ -2901,12 +2901,12 @@ func _build_caruaru() -> void:
 	]
 	var roof_mat := _mat(Color(0.55, 0.32, 0.22), 0.85)
 	# BR-232 ligando Recife a Caruaru
-	_road_ribbon(city, [Vector3(-500, 0, 500), Vector3(-1100, 0, 430),
-		Vector3(-1400, 0, 200), Vector3(-1600, 0, 110)], 18.0, _mat(Color(0.15, 0.15, 0.17), 0.95))
+	_road_ribbon(city, [Vector3(-500, 0, 500), Vector3(-2200, 0, 420), Vector3(-4200, 0, 380),
+		Vector3(-5800, 0, 400), Vector3(-6800, 0, 400)], 18.0, _mat(Color(0.15, 0.15, 0.17), 0.95))
 	# Placas da BR-232 ao longo da estrada
 	for t in [0.15, 0.38, 0.62, 0.85]:
-		var px := lerpf(-500.0, -1600.0, t)
-		var pz := lerpf(500.0, 110.0, t) + 16.0
+		var px := lerpf(-500.0, -6600.0, t)
+		var pz := lerpf(500.0, 400.0, t) + 16.0
 		var py := terrain_height(px, pz)
 		_cylinder(city, Vector3(px, py + 4.5, pz), 0.35, 0.35, 9.0, _mat(Color(0.55, 0.57, 0.60), 0.6))
 		_box(city, Vector3(px, py + 10.5, pz), Vector3(13, 6.5, 0.6), _mat(Color(0.08, 0.42, 0.24), 0.6))
@@ -2916,10 +2916,10 @@ func _build_caruaru() -> void:
 		for gz in range(9):
 			if rng.randf() < 0.22:
 				continue
-			var x := -1800.0 + (gx - 4) * 78.0 + rng.randf_range(-8, 8)
-			var z := 100.0 + (gz - 4) * 78.0 + rng.randf_range(-8, 8)
+			var x := -7000.0 + (gx - 4) * 78.0 + rng.randf_range(-8, 8)
+			var z := 400.0 + (gz - 4) * 78.0 + rng.randf_range(-8, 8)
 			var gy := terrain_height(x, z)
-			var center := Vector2(x + 1800.0, z - 100.0).length()
+			var center := Vector2(x + 7000.0, z - 400.0).length()
 			var height := rng.randf_range(10.0, 30.0) * (1.5 if center < 190.0 else 1.0)
 			var w := rng.randf_range(26.0, 42.0)
 			_box(city, Vector3(x, gy + height * 0.5, z), Vector3(w, height, w),
@@ -2928,18 +2928,18 @@ func _build_caruaru() -> void:
 	# Feira de Caruaru: galpões baixos e coloridos
 	var feira_colors := [Color(0.92, 0.45, 0.20), Color(0.20, 0.55, 0.85), Color(0.95, 0.78, 0.20), Color(0.30, 0.72, 0.42)]
 	for i in range(10):
-		_box(city, Vector3(-1970.0 + (i % 5) * 52.0, terrain_height(-1970.0, -130.0) + 6.0, -130.0 + (i / 5) * 46.0),
+		_box(city, Vector3(-7170.0 + (i % 5) * 52.0, terrain_height(-7170.0, 170.0) + 6.0, 170.0 + (i / 5) * 46.0),
 			Vector3(44, 12, 36), _mat(feira_colors[i % 4], 0.8))
 	# Morro Bom Jesus com capela no topo
-	var morro_y := terrain_height(-1630.0, 310.0)
-	_cylinder(city, Vector3(-1630, morro_y + 26.0, 560), 38.0, 95.0, 52.0, _mat(Color(0.30, 0.46, 0.24), 0.95), Vector3.ZERO, 20)
-	_box(city, Vector3(-1630, morro_y + 58.0, 560), Vector3(22, 13, 30), _mat(Color(0.96, 0.94, 0.90), 0.7))
-	_box(city, Vector3(-1630, morro_y + 72.0, 548), Vector3(9, 20, 9), _mat(Color(0.96, 0.94, 0.90), 0.7))
-	_cylinder(city, Vector3(-1630, morro_y + 86.0, 548), 0.4, 7.0, 9.0, roof_mat, Vector3.ZERO, 4)
+	var morro_y := terrain_height(-6830.0, 610.0)
+	_cylinder(city, Vector3(-6830, morro_y + 26.0, 560), 38.0, 95.0, 52.0, _mat(Color(0.30, 0.46, 0.24), 0.95), Vector3.ZERO, 20)
+	_box(city, Vector3(-6830, morro_y + 58.0, 560), Vector3(22, 13, 30), _mat(Color(0.96, 0.94, 0.90), 0.7))
+	_box(city, Vector3(-6830, morro_y + 72.0, 548), Vector3(9, 20, 9), _mat(Color(0.96, 0.94, 0.90), 0.7))
+	_cylinder(city, Vector3(-6830, morro_y + 86.0, 548), 0.4, 7.0, 9.0, roof_mat, Vector3.ZERO, 4)
 	# Alto do Moura: casinhas de artesãos
 	for i in range(16):
-		var x := -2070.0 + rng.randf_range(-70.0, 70.0)
-		var z := 370.0 + rng.randf_range(-60.0, 60.0)
+		var x := -7270.0 + rng.randf_range(-70.0, 70.0)
+		var z := 670.0 + rng.randf_range(-60.0, 60.0)
 		var gy := terrain_height(x, z)
 		_box(city, Vector3(x, gy + 5.0, z), Vector3(20, 10, 20),
 			_mat(feira_colors[rng.randi() % 4], 0.85))
@@ -3020,10 +3020,10 @@ func _build_pernambuco() -> void:
 		_facade_texture(Color(0.88, 0.80, 0.68), Color(0.14, 0.26, 0.40), 82),
 	]
 	var cities := [
-		[-1200.0, 2400.0, 7], # Garanhuns (sul)
-		[-2750.0, 1050.0, 6], # Arcoverde
-		[-2950.0, -150.0, 6], # Serra Talhada
-		[-2900.0, -1650.0, 8], # Petrolina (noroeste, rio São Francisco)
+		[-5200.0, 6800.0, 7], # Garanhuns (sul)
+		[-9800.0, 2600.0, 6], # Arcoverde
+		[-11200.0, -600.0, 6], # Serra Talhada
+		[-11800.0, -6800.0, 8], # Petrolina (noroeste)
 	]
 	for c in cities:
 		for gx in range(int(c[2])):
@@ -3041,11 +3041,13 @@ func _build_pernambuco() -> void:
 					palettes[rng.randi() % palettes.size()])
 	# Rodovias ligando o estado
 	var road := _mat(Color(0.15, 0.15, 0.17), 0.95)
-	_road_ribbon(root, [Vector3(-1600, 0, 110), Vector3(-2400, 0, 700),
-		Vector3(-1200, 0, 2400)], 15.0, road) # BR-423 Caruaru-Garanhuns
-	_road_ribbon(root, [Vector3(-1800, 0, 100), Vector3(-2750, 0, 1050)], 15.0, road)
-	_road_ribbon(root, [Vector3(-2750, 0, 1050), Vector3(-2950, 0, -150),
-		Vector3(-2900, 0, -1650)], 15.0, road) # rumo ao Sertão/Petrolina
+	_road_ribbon(root, [Vector3(-6900, 0, 500), Vector3(-6200, 0, 3400),
+		Vector3(-5200, 0, 6700)], 15.0, road) # BR-423 Caruaru-Garanhuns
+	_road_ribbon(root, [Vector3(-7100, 0, 400), Vector3(-8500, 0, 1500),
+		Vector3(-9700, 0, 2500)], 15.0, road) # BR-232 Caruaru-Arcoverde
+	_road_ribbon(root, [Vector3(-9800, 0, 2600), Vector3(-10600, 0, 900),
+		Vector3(-11200, 0, -600), Vector3(-11500, 0, -3800),
+		Vector3(-11800, 0, -6700)], 15.0, road) # Sertão/Petrolina
 
 
 func _apply_streaming() -> void:

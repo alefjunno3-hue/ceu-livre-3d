@@ -1,5 +1,9 @@
 # Novidades do Céu Livre 3D
 
+## [0.16.0] - 2026-12-30
+
+- 🗺️ Pernambuco em escala de viagem: o mapa quadruplicou — Caruaru, Garanhuns, Arcoverde, Serra Talhada e Petrolina agora ficam longe de verdade, com estrada longa entre as cidades e cruzeiro rápido no modo viagem. Nada de uma cidade dentro da outra.
+
 ## [0.15.0] - 2026-12-30
 
 - 🛣️ Distâncias reais no GPS: Recife → Caruaru mostra 130 km, Garanhuns 230 km, Petrolina 712 km, contando até chegar.

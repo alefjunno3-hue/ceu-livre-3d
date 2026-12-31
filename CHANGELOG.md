@@ -1,5 +1,9 @@
 # Novidades do Céu Livre 3D
 
+## [0.14.0] - 2026-12-30
+
+- 🏙️ Cidades corrigidas (revisão do Alef, aprimorada): Caruaru e Garanhuns reposicionadas nas proporções do estado, com feira, Morro Bom Jesus, Alto do Moura e BR-232 acompanhando; GPS com Arcoverde e Serra Talhada na lista.
+
 ## [0.13.0] - 2026-12-30
 
 - ⛰️ Topografia melhorada (revisão do Alef): relevo inspirado nos dados reais de Pernambuco — costa baixa, Planalto da Borborema e cristas no Agreste/Sertão, morros do Recife e rios redesenhados.

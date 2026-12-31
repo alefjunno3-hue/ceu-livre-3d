@@ -1,6 +1,6 @@
 # Novidades do Céu Livre 3D
 
-## [0.26.3] - 2026-12-31
+## [0.26.4] - 2026-12-31
 
 - ⭕ Argolas verticais de verdade (a correção anterior não tinha entrado no código — desculpa, Alef!).
 

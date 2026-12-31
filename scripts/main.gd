@@ -8,7 +8,7 @@ const TERRAIN_RES := 208
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.20.0"
+const APP_VERSION := "0.21.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -136,6 +136,7 @@ func _ready() -> void:
 	_build_pernambuco()
 	_build_interior_airports()
 	_build_external_terrains()
+	_build_parked_planes()
 	_build_real_roads()
 	_build_street_buildings()
 	_build_airport()
@@ -3178,4 +3179,27 @@ func _place_glb(path: String, pos: Vector3, scl: float) -> void:
 		return
 	node.position = pos
 	node.scale = Vector3.ONE * scl
+	add_child(node)
+
+
+func _build_parked_planes() -> void:
+	# Aviões estacionados (modelos CC0 zuujis-cc0)
+	_place_glb_rot("res://assets/a320.b64", Vector3(-300, 12.2, 900), 1.0, 0.5)
+	_place_glb_rot("res://assets/c208b.b64", Vector3(-300, 10.8, 1080), 1.0, -0.4)
+	_place_glb_rot("res://assets/c208b.b64", Vector3(-6330, 38.2, 330), 1.0, 0.9)
+	_place_glb_rot("res://assets/c208b.b64", Vector3(-11130, 38.2, -6870), 1.0, 2.2)
+
+
+func _place_glb_rot(path: String, pos: Vector3, scl: float, rot_y: float) -> void:
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	var bytes := Marshalls.base64_to_raw(FileAccess.get_file_as_string(path).strip_edges())
+	if doc.append_from_buffer(bytes, "", state) != OK:
+		return
+	var node := doc.generate_scene(state)
+	if node == null:
+		return
+	node.position = pos
+	node.scale = Vector3.ONE * scl
+	node.rotation.y = rot_y
 	add_child(node)

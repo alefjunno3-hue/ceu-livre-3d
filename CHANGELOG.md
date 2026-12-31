@@ -1,5 +1,9 @@
 # Novidades do Céu Livre 3D
 
+## [0.21.0] - 2026-12-31
+
+- ✈️ Aviões de verdade estacionados nos aeroportos: Airbus A320 e Cessna Caravan (modelos CC0) no Recife e no interior.
+
 ## [0.20.0] - 2026-12-31
 
 - 🏝️ Ilha tropical 3D no mar (rumo a Fernando de Noronha) e campos de plantação no Agreste, com terrenos externos otimizados para celular.

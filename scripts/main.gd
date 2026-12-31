@@ -8,7 +8,7 @@ const TERRAIN_RES := 208
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.27.0"
+const APP_VERSION := "0.28.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -1301,6 +1301,7 @@ func _build_hud() -> void:
 	land_button.pressed.connect(_toggle_autopilot)
 	_make_button(root, "⚙ CONFIG", Vector2(-250, 238), true, func() -> void: _toggle_profile(root))
 	_make_button(root, "🧭 GPS", Vector2(-250, 294), true, func() -> void: _toggle_gps_panel(root))
+	_make_button(root, "✈ AVIÃO", Vector2(-250, 350), true, func() -> void: _toggle_hangar_panel(root))
 	_build_splash(root)
 	root.add_child(land_button)
 
@@ -1455,6 +1456,7 @@ func _process(delta: float) -> void:
 	frame_count += 1
 	_animate_ambient(delta)
 	_update_traffic(delta)
+	_update_passengers(delta)
 	_update_engine_audio(delta)
 	if world_env and plane:
 		# Névoa atmosférica: aumenta e azula com a altitude (código do Alef, escala do jogo)
@@ -3249,7 +3251,7 @@ func _toggle_challenge_panel(root: Control) -> void:
 		challenge_panel = Panel.new()
 		challenge_panel.set_anchors_preset(Control.PRESET_CENTER)
 		challenge_panel.position = Vector2(-300, -320)
-		challenge_panel.size = Vector2(600, 640)
+		challenge_panel.size = Vector2(600, 730)
 		challenge_panel.mouse_filter = Control.MOUSE_FILTER_STOP
 		challenge_panel.z_index = 50
 		challenge_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.03, 0.10, 0.20, 0.94), 22))
@@ -3269,6 +3271,7 @@ func _toggle_challenge_panel(root: Control) -> void:
 			["🛫 Decolar e pousar em outra cidade", func() -> void:
 				_set_gps_destination("Garanhuns")
 				_show_message("🛫 Desafio completo: decole do Recife e pouse com segurança em Garanhuns!")],
+			["🧑‍🤝‍🧑 Transportar passageiros", func() -> void: _start_passenger_mission()],
 			["⏱ Tempo de voo", func() -> void:
 				_show_message("⏱ Desafio: fique o máximo de tempo no ar sem cair!")],
 			["🎯 Pouso preciso no Recife", func() -> void:
@@ -3477,3 +3480,145 @@ func _build_detailed_airports() -> void:
 	_detailed_terminal(-4380, 6800, 36, "AEROPORTO DE GARANHUNS", false)
 	_detailed_terminal(-8980, 2600, 36, "AEROPORTO DE ARCOVERDE", false)
 	_detailed_terminal(-10380, -600, 36, "AEROPORTO DE SERRA TALHADA", false)
+
+
+var hangar_panel: Panel
+var plane_model_node: Node3D
+var passenger_state := 0  # 0 nenhum, 1 embarcando, 2 voando, 3 desembarcando
+var passenger_people: Array = []
+var passenger_dest := Vector3.ZERO
+var turbulence_t := 0.0
+
+
+func _toggle_hangar_panel(root: Control) -> void:
+	if hangar_panel and hangar_panel.visible:
+		hangar_panel.visible = false
+		return
+	if not hangar_panel:
+		hangar_panel = Panel.new()
+		hangar_panel.set_anchors_preset(Control.PRESET_CENTER)
+		hangar_panel.position = Vector2(-300, -260)
+		hangar_panel.size = Vector2(600, 520)
+		hangar_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+		hangar_panel.z_index = 50
+		hangar_panel.add_theme_stylebox_override("panel", _panel_style(Color(0.03, 0.10, 0.20, 0.94), 22))
+		root.add_child(hangar_panel)
+		_hud_label(hangar_panel, "✈ Escolha seu avião", 30, Vector2(36, 18))
+		var options := [
+			["🛩 Esportivo vermelho (padrão)", ""],
+			["🛫 Cessna Caravan (passageiros)", "res://assets/c208b.b64"],
+			["✈ Airbus A320 (jato)", "res://assets/a320.b64"],
+		]
+		for i in range(options.size()):
+			var btn := Button.new()
+			btn.text = str(options[i][0])
+			btn.position = Vector2(40, 86 + i * 110)
+			btn.size = Vector2(520, 92)
+			btn.custom_minimum_size = Vector2(520, 92)
+			btn.add_theme_font_size_override("font_size", 27)
+			var path := str(options[i][1])
+			btn.pressed.connect(func() -> void:
+				_set_plane_model(path)
+				hangar_panel.visible = false)
+			hangar_panel.add_child(btn)
+	hangar_panel.visible = true
+	hangar_panel.move_to_front()
+
+
+func _set_plane_model(path: String) -> void:
+	if plane_model_node:
+		plane_model_node.queue_free()
+		plane_model_node = null
+	for child in plane.get_children():
+		child.visible = path == ""
+	if path == "":
+		_show_message("🛩 Avião esportivo selecionado!")
+		return
+	plane_model_node = _load_glb_node(path)
+	if plane_model_node:
+		plane_model_node.scale = Vector3.ONE * (0.55 if path.contains("a320") else 0.85)
+		plane_model_node.rotation.y = PI
+		plane.add_child(plane_model_node)
+		_show_message("✈ Novo avião na pista! Acelere o MOTOR.")
+
+
+func _spawn_passenger(pos: Vector3, color: Color) -> Node3D:
+	var person := Node3D.new()
+	person.position = pos
+	_box(person, Vector3(0, 1.12, 0), Vector3(0.62, 0.85, 0.36), _mat(color, 0.8))
+	_sphere(person, Vector3(0, 1.82, 0), 0.27, _mat(Color(0.72, 0.52, 0.38), 0.7))
+	_box(person, Vector3(0.45, 0.45, 0), Vector3(0.35, 0.7, 0.25), _mat(Color(0.2, 0.2, 0.6), 0.7))
+	person.scale = Vector3.ONE * 1.3
+	add_child(person)
+	return person
+
+
+func _start_passenger_mission() -> void:
+	if passenger_state != 0:
+		_show_message("🧑‍🤝‍🧑 Você já tem passageiros a bordo!")
+		return
+	# Destino: Caruaru se estiver no Recife, senão Recife
+	var dest_name := "Caruaru"
+	passenger_dest = Vector3(-6400, 36, 400)
+	if plane.global_position.distance_to(Vector3(-6400, 36, 400)) < 1200.0:
+		dest_name = "Recife"
+		passenger_dest = Vector3(-380, 8.6, 980)
+	_set_gps_destination(dest_name)
+	passenger_state = 1
+	passenger_people.clear()
+	var colors := [Color(0.9, 0.3, 0.3), Color(0.2, 0.5, 0.9), Color(0.2, 0.8, 0.4),
+		Color(0.95, 0.8, 0.2), Color(0.7, 0.3, 0.9), Color(0.95, 0.55, 0.1)]
+	for i in range(6):
+		var start := plane.global_position + Vector3(26.0 + i * 3.0, -plane.global_position.y + 8.8, -14.0 + i * 4.0)
+		if plane.global_position.y > 60.0:
+			start.y = 8.8
+		passenger_people.append(_spawn_passenger(start, colors[i]))
+	_show_message("🧑‍🤝‍🧑 Passageiros embarcando… destino: " + dest_name + "! Aguarde todos entrarem.")
+
+
+func _update_passengers(delta: float) -> void:
+	if passenger_state == 1:
+		var done := true
+		for i in range(passenger_people.size()):
+			var person: Node3D = passenger_people[i]
+			var target := plane.global_position + Vector3(4.0, -2.0, 2.0 + i * 0.8)
+			person.position = person.position.move_toward(target, delta * 7.0)
+			person.position.y = lerpf(person.position.y, plane.global_position.y - 2.0, delta * 2.0)
+			if person.position.distance_to(target) > 1.2:
+				done = false
+			else:
+				person.visible = false
+		if done:
+			passenger_state = 2
+			_show_message("✅ Todos a bordo! Decole e leve os passageiros ao destino. Cuidado com a turbulência!")
+	elif passenger_state == 2:
+		# Turbulência com passageiros
+		turbulence_t -= delta
+		if not on_ground and plane.global_position.y > 120.0 and turbulence_t <= 0.0:
+			turbulence_t = randf_range(9.0, 20.0)
+			roll_angle += randf_range(-0.22, 0.22)
+			pitch_angle += randf_range(-0.10, 0.10)
+			_show_message("🌪 Turbulência! Passageiros segurando firme…")
+		if on_ground and Vector2(plane.global_position.x - passenger_dest.x,
+				plane.global_position.z - passenger_dest.z).length() < 700.0 and speed < 12.0:
+			passenger_state = 3
+			for i in range(passenger_people.size()):
+				var person: Node3D = passenger_people[i]
+				person.position = plane.global_position + Vector3(4.0, -2.0, i * 1.5)
+				person.visible = true
+			_show_message("🛬 Chegamos! Passageiros desembarcando…")
+	elif passenger_state == 3:
+		var done := true
+		for i in range(passenger_people.size()):
+			var person: Node3D = passenger_people[i]
+			var target := person.position + Vector3(30.0, 0, 0)
+			person.position.x += delta * 6.0
+			if person.position.distance_to(plane.global_position) < 34.0:
+				done = false
+		if done:
+			for person in passenger_people:
+				person.queue_free()
+			passenger_people.clear()
+			passenger_state = 0
+			score += 300
+			_show_message("🎉 Transporte concluído! ★ +300 — passageiros felizes!")

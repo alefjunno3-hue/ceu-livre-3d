@@ -1,5 +1,10 @@
 # Novidades do Céu Livre 3D
 
+## [0.28.0] - 2026-12-31
+
+- ✈ Hangar: escolha seu avião (esportivo, Cessna Caravan ou Airbus A320).
+- 🧑‍🤝‍🧑 Novo desafio: transportar passageiros entre aeroportos, com embarque e desembarque animados e turbulência durante o voo com passageiros.
+
 ## [0.27.0] - 2026-12-31
 
 - 🏆 Correções do Alef integradas: botão DESAFIO agora abre a caixa de desafios de verdade (argolas, viagem, decolar+pousar, tempo de voo, pouso preciso e voo livre) e teto de altitude bem mais alto.

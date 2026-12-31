@@ -8,7 +8,7 @@ const TERRAIN_RES := 208
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.17.1"
+const APP_VERSION := "0.18.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -53,6 +53,7 @@ var gps_index := -1
 var building_grid := {}
 var minimap_world: Control
 var gps_panel: Panel
+var heightmap_pe: Image
 var gps_total_game := 1.0
 var gps_total_real_km := 0.0
 const GPS_REAL_KM := {"Marco Zero": 12.0, "Boa Viagem": 8.0, "Aeroporto do Recife": 0.0,
@@ -118,6 +119,9 @@ func _ready() -> void:
 	noise.frequency = 0.00135
 	noise.fractal_octaves = 5
 	_parse_args()
+	heightmap_pe = Image.new()
+	heightmap_pe.load_png_from_buffer(Marshalls.base64_to_raw(
+		FileAccess.get_file_as_string("res://assets/heightmap-pe.b64").strip_edges()))
 	_load_stats()
 	_build_environment()
 	_build_terrain()
@@ -202,6 +206,15 @@ func terrain_height(x: float, z: float) -> float:
 	# Aeroporto
 	h = _flatten(h, x, z, -380.0, 980.0, 780.0, 6.0)
 	
+	# Relevo real de Pernambuco (heightmap enviado pelo Alef)
+	if heightmap_pe and not heightmap_pe.is_empty():
+		var u := clampf((x + 12800.0) / 25600.0, 0.0, 1.0)
+		var v := clampf((z + 12800.0) / 25600.0, 0.0, 1.0)
+		var px := int(u * float(heightmap_pe.get_width() - 1))
+		var py := int(v * float(heightmap_pe.get_height() - 1))
+		var h_real := heightmap_pe.get_pixel(px, py).r * 1144.0 * 0.055 - 4.0
+		var interior := clampf((-x - 1400.0) / 2200.0, 0.0, 1.0)
+		h = lerpf(h, maxf(h, h_real), interior * 0.85)
 	# Agreste / Planalto da Borborema (elevações reais ~400-800 m, escaladas)
 	var agreste: float = clampf((-x - 2200.0) / 2600.0, 0.0, 1.0)
 	agreste = agreste * agreste * (3.0 - 2.0 * agreste)

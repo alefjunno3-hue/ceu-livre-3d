@@ -1,5 +1,9 @@
 # Novidades do Céu Livre 3D
 
+## [0.18.0] - 2026-12-31
+
+- ⛰️ Relevo real de Pernambuco incorporado (heightmap enviado pelo Alef): elevações reais do Agreste e do Sertão moldando o terreno, com os aeroportos reais (REC, CAU, PNZ, SET) como referência.
+
 ## [0.17.1] - 2026-12-31
 
 - 🗺️ Minimapa novo estilo GTA de Pernambuco inteiro: costa, caatinga, rodovias e todas as cidades com nome, acompanhando o avião com zoom.

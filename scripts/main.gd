@@ -8,7 +8,7 @@ const TERRAIN_RES := 320
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.16.0"
+const APP_VERSION := "0.16.1"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -1547,10 +1547,10 @@ func _process(delta: float) -> void:
 	plane.global_position += velocity * delta
 	# Limites do mundo e teto
 	var horizontal := Vector2(plane.global_position.x, plane.global_position.z)
-	if horizontal.length() > 3650.0:
+	if horizontal.length() > 12400.0:
 		var desired := atan2(horizontal.x, horizontal.y)
 		yaw_angle = lerp_angle(yaw_angle, desired, 1.0 - exp(-0.8 * delta))
-		_show_message("Voltando para o arquipélago…")
+		_show_message("Voltando para Pernambuco…")
 	if plane.global_position.y > 900.0:
 		plane.global_position.y = 900.0
 		pitch_angle = minf(pitch_angle, 0.0)

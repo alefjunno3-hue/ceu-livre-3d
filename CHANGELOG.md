@@ -1,5 +1,9 @@
 # Novidades do Céu Livre 3D
 
+## [0.16.1] - 2026-12-31
+
+- 🌍 Correção: o limite invisível do mundo antigo prendia o avião no Recife — agora dá para sair e viajar por Pernambuco inteiro.
+
 ## [0.16.0] - 2026-12-30
 
 - 🗺️ Pernambuco em escala de viagem: o mapa quadruplicou — Caruaru, Garanhuns, Arcoverde, Serra Talhada e Petrolina agora ficam longe de verdade, com estrada longa entre as cidades e cruzeiro rápido no modo viagem. Nada de uma cidade dentro da outra.

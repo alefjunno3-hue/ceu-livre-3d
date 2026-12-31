@@ -8,7 +8,7 @@ const TERRAIN_RES := 192
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.14.0"
+const APP_VERSION := "0.15.0"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -53,6 +53,11 @@ var gps_index := -1
 var building_grid := {}
 var minimap_world: Control
 var gps_panel: Panel
+var gps_total_game := 1.0
+var gps_total_real_km := 0.0
+const GPS_REAL_KM := {"Marco Zero": 12.0, "Boa Viagem": 8.0, "Aeroporto do Recife": 0.0,
+	"Olinda": 15.0, "Caruaru": 130.0, "Garanhuns": 230.0, "Arcoverde": 256.0,
+	"Serra Talhada": 415.0, "Petrolina": 712.0, "Jaboatão": 18.0, "Paulista": 22.0}
 var gps_line: Line2D
 var gps_beacon: MeshInstance3D
 var gps_label: Label
@@ -1518,8 +1523,11 @@ func _process(delta: float) -> void:
 		roll_angle = lerpf(roll_angle, 0.0, 1.0 - exp(-1.7 * delta))
 	yaw_angle -= sin(roll_angle) * 0.85 * delta * clampf(46.0 / maxf(speed, 18.0), 0.55, 1.5)
 	var target_speed := 16.0 + throttle * 76.0
+	var viagem := gps_index >= 0 and gps_total_real_km > 60.0 and plane.global_position.y > 110.0
+	if viagem:
+		target_speed *= 2.6 # cruzeiro de viagem longa (Recife-Caruaru = 130 km!)
 	speed = lerpf(speed, target_speed, 1.0 - exp(-0.45 * delta))
-	speed = clampf(speed - sin(pitch_angle) * 20.0 * delta, 11.0, 108.0)
+	speed = clampf(speed - sin(pitch_angle) * 20.0 * delta, 11.0, 260.0 if viagem else 108.0)
 	if speed < 24.0 and pitch_angle > 0.25:
 		pitch_angle -= 0.8 * delta # estol: o nariz cai
 	var basis := _plane_basis()
@@ -1759,11 +1767,12 @@ func _update_hud() -> void:
 			var dy := (float(dest[2]) + 3200.0) / 6400.0 * 756.0
 			# Rota em L estilo GTA: primeiro leste-oeste, depois norte-sul
 			gps_line.points = PackedVector2Array([Vector2(mx, my), Vector2(dx, my), Vector2(dx, dy)])
-			var dist_km := Vector2(plane.global_position.x - float(dest[1]),
-				plane.global_position.z - float(dest[2])).length() * 2.5 / 1000.0
+			var dist_game := Vector2(plane.global_position.x - float(dest[1]),
+				plane.global_position.z - float(dest[2])).length()
+			var dist_km := gps_total_real_km * dist_game / gps_total_game
 			if hud_place:
 				hud_place.text = "🧭 %s · %.1f km" % [dest[0], dist_km]
-			if dist_km < 0.45:
+			if dist_game < 180.0:
 				_show_message("🧭 Você chegou: %s! ★" % dest[0])
 				score += 50
 				gps_index = -1
@@ -2948,7 +2957,12 @@ func _cycle_gps() -> void:
 		_show_message("🧭 GPS desligado")
 		return
 	var dest: Array = GPS_DESTINATIONS[gps_index]
-	_show_message("🧭 GPS: rota para %s" % dest[0])
+	gps_total_game = maxf(Vector2(plane.global_position.x - float(dest[1]),
+		plane.global_position.z - float(dest[2])).length(), 1.0)
+	var recife_game := Vector2(-380.0 - float(dest[1]), 980.0 - float(dest[2])).length()
+	var real_km: float = GPS_REAL_KM.get(dest[0], 50.0)
+	gps_total_real_km = real_km * gps_total_game / maxf(recife_game, 1.0)
+	_show_message("🧭 Rota para %s · %.0f km" % [dest[0], gps_total_real_km])
 	if not gps_beacon:
 		var cyl := CylinderMesh.new()
 		cyl.top_radius = 26.0

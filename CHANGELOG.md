@@ -1,5 +1,10 @@
 # Novidades do Céu Livre 3D
 
+## [0.15.0] - 2026-12-30
+
+- 🛣️ Distâncias reais no GPS: Recife → Caruaru mostra 130 km, Garanhuns 230 km, Petrolina 712 km, contando até chegar.
+- ✈️ Modo viagem: em rota longa e altitude de cruzeiro, o avião acelera para cruzeiro rápido, para a viagem de 100+ km caber no jogo.
+
 ## [0.14.0] - 2026-12-30
 
 - 🏙️ Cidades corrigidas (revisão do Alef, aprimorada): Caruaru e Garanhuns reposicionadas nas proporções do estado, com feira, Morro Bom Jesus, Alto do Moura e BR-232 acompanhando; GPS com Arcoverde e Serra Talhada na lista.

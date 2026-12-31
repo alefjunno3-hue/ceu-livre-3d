@@ -1456,6 +1456,7 @@ func _process(delta: float) -> void:
 	elapsed += delta
 	frame_count += 1
 	_animate_ambient(delta)
+	_update_traffic(delta)
 	_update_engine_audio(delta)
 	if world_env and plane:
 		# Névoa atmosférica: aumenta e azula com a altitude (código do Alef, escala do jogo)
@@ -1733,7 +1734,7 @@ func _check_ring() -> void:
 
 
 func _update_camera(delta: float) -> void:
-	plane.visible = camera_mode != 1 and not exploded
+	plane.visible = not exploded
 	var basis := _plane_basis()
 	if camera_mode == 1:
 		camera.global_position = plane.global_position + basis * Vector3(0, 1.25, -1.1)
@@ -3315,3 +3316,93 @@ func _build_airport_life() -> void:
 		add_child(person)
 		people.append([person, i % 2, (1.0 if i % 3 else -1.0) * rng.randf_range(2.0, 3.2),
 			rng.randf() * TAU, limbs[0], limbs[1], limbs[2], limbs[3], 8.8])
+
+
+var traffic_plane: Node3D
+var traffic_t := 0.0
+var tow_truck: Node3D
+var sky_planes: Array = []
+var runway_alert_cooldown := 0.0
+
+
+func _load_glb_node(path: String) -> Node3D:
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	var bytes := Marshalls.base64_to_raw(FileAccess.get_file_as_string(path).strip_edges())
+	if doc.append_from_buffer(bytes, "", state) != OK:
+		return null
+	return doc.generate_scene(state)
+
+
+func _build_traffic() -> void:
+	traffic_plane = _load_glb_node("res://assets/c208b.b64")
+	if traffic_plane:
+		add_child(traffic_plane)
+	tow_truck = _load_glb_node("res://assets/kenney-truck.b64")
+	if tow_truck:
+		tow_truck.scale = Vector3.ONE * 2.4
+		add_child(tow_truck)
+	for i in range(3):
+		var sp := _load_glb_node("res://assets/a320.b64")
+		if sp:
+			sp.scale = Vector3.ONE * 1.6
+			add_child(sp)
+			sky_planes.append(sp)
+
+
+func _update_traffic(delta: float) -> void:
+	if not traffic_plane:
+		return
+	traffic_t = fmod(traffic_t + delta, 90.0)
+	var t := traffic_t
+	var pos: Vector3
+	var heading := 0.0
+	var pitch := 0.0
+	if t < 18.0:  # corrida e decolagem rumo norte
+		var k := t / 18.0
+		pos = Vector3(-380, 11.0 + pow(maxf(0.0, k - 0.55) / 0.45, 2.0) * 130.0, 1300.0 - k * 1500.0)
+		pitch = -0.18 * clampf((k - 0.55) / 0.45, 0.0, 1.0)
+	elif t < 55.0:  # circuito ao redor do aeroporto
+		var a := (t - 18.0) / 37.0 * TAU
+		pos = Vector3(-380.0 + sin(a) * 1500.0, 150.0 + sin(a * 2.0) * 25.0, 300.0 - cos(a) * 1500.0)
+		heading = a + PI / 2.0
+	elif t < 72.0:  # aproximação e pouso
+		var k := (t - 55.0) / 17.0
+		pos = Vector3(-380, lerpf(150.0, 11.0, k * k), lerpf(2100.0, 1150.0, k))
+		heading = PI
+		pitch = 0.06
+	else:  # taxiando de volta
+		var k := (t - 72.0) / 18.0
+		pos = Vector3(lerpf(-380.0, -300.0, k), 11.0, lerpf(1150.0, 1300.0, k))
+		heading = PI + k * PI
+	traffic_plane.position = pos
+	traffic_plane.rotation = Vector3(pitch, heading, 0)
+	# Alerta de pista ocupada (não impede pousar!)
+	runway_alert_cooldown -= delta
+	if plane and runway_alert_cooldown <= 0.0 and (t < 18.0 or (t >= 55.0 and t < 72.0)):
+		var d := Vector2(plane.global_position.x + 380.0, plane.global_position.z - 980.0).length()
+		if d < 900.0 and plane.global_position.y < 260.0 and not on_ground:
+			_show_message("⚠️ Torre: pista ocupada, tráfego decolando/pousando! Pouse por sua conta e risco.")
+			runway_alert_cooldown = 25.0
+	if tow_truck:
+		var a2 := elapsed * 0.07
+		tow_truck.position = Vector3(-285.0 + sin(a2) * 55.0, 9.4, 980.0 + cos(a2) * 190.0)
+		tow_truck.rotation.y = a2 + PI / 2.0
+	for i in range(sky_planes.size()):
+		var sp: Node3D = sky_planes[i]
+		var a3 := elapsed * (0.008 + i * 0.003) + i * 2.1
+		sp.position = Vector3(sin(a3) * (4200.0 + i * 1600.0), 520.0 + i * 130.0,
+			cos(a3) * (4200.0 + i * 1600.0))
+		sp.rotation.y = a3 + PI / 2.0
+
+
+func _build_cockpit() -> void:
+	# Painel da cabine (visível na câmera do piloto, com o bico na frente)
+	if not plane:
+		return
+	var panel := _box(plane, Vector3(0, 0.55, -1.55), Vector3(1.7, 0.55, 0.18),
+		_mat(Color(0.08, 0.09, 0.12), 0.6))
+	panel.name = "CockpitPanel"
+	for i in range(4):
+		_cylinder(plane, Vector3(-0.55 + i * 0.37, 0.62, -1.64), 0.13, 0.13, 0.04,
+			_emissive(Color(0.2, 0.8, 0.9), Color(0.1, 0.6, 0.8), 1.2))

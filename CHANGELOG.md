@@ -1,5 +1,11 @@
 # Novidades do Céu Livre 3D
 
+## [0.24.0] - 2026-12-31
+
+- ✈️ Tráfego aéreo: avião autônomo decolando e pousando no Recife em ciclo, aviões cruzando o céu e alerta de pista ocupada (sem impedir seu pouso — o risco é seu!).
+- 🚜 Trator de reboque andando pelo pátio.
+- 🛩️ Câmera de cabine com painel e bico do avião na frente, pelo para-brisa.
+
 ## [0.22.1] - 2026-12-31
 
 - 🧭 GPS corrigido: destinos em duas colunas, todas as cidades visíveis e clicáveis na tela.

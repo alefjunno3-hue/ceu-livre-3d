@@ -1,5 +1,9 @@
 # Novidades do Céu Livre 3D
 
+## [0.17.1] - 2026-12-31
+
+- 🗺️ Minimapa novo estilo GTA de Pernambuco inteiro: costa, caatinga, rodovias e todas as cidades com nome, acompanhando o avião com zoom.
+
 ## [0.17.0] - 2026-12-31
 
 - 🛬 Aeroportos no interior: pistas de pouso em Caruaru, Arcoverde, Serra Talhada, Petrolina e Garanhuns, com terminal e torre.

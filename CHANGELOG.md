@@ -1,5 +1,11 @@
 # Novidades do Céu Livre 3D
 
+## [0.25.1] - 2026-12-31
+
+- ⭕ Argolas finalmente na vertical, alinhadas ao rumo do voo.
+- 🛬 Avião não afunda mais sob a pista/pátio do Guararapes.
+- 🏆 Caixa de desafios abre na frente ao tocar em DESAFIO.
+
 ## [0.25.0] - 2026-12-31
 
 - 🏢 Aeroportos de Pernambuco detalhados: terminal do Guararapes com telhado curvo, torre e fingers; terminais com letreiro em Caruaru, Petrolina, Garanhuns, Arcoverde e Serra Talhada.

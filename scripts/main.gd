@@ -8,7 +8,7 @@ const TERRAIN_RES := 208
 ## Versão instalada. Para lançar uma atualização: aumente APP_VERSION,
 ## envie para o GitHub e o CI publica a Release com o APK novo.
 ## O app confere a última Release e bloqueia o jogo até o usuário atualizar.
-const APP_VERSION := "0.25.0"
+const APP_VERSION := "0.25.1"
 const GITHUB_REPO := "alefjunno3-hue/ceu-livre-3d"
 
 var noise := FastNoiseLite.new()
@@ -1594,6 +1594,9 @@ func _process(delta: float) -> void:
 	var surface := ground
 	if _on_runway(plane.global_position):
 		surface = maxf(surface, 8.6)
+	var pp := plane.global_position
+	if pp.x > -560.0 and pp.x < -160.0 and pp.z > 520.0 and pp.z < 1450.0:
+		surface = maxf(surface, 8.6)
 	if plane.global_position.y < surface + 2.3:
 		var gentle := vertical_speed > -7.5 and absf(pitch_angle) < 0.38 and absf(roll_angle) < 0.5 and speed < 64.0 and ground > 0.5
 		if gentle:
@@ -2488,6 +2491,9 @@ func _ground_roll(delta: float) -> void:
 	var surface := ground
 	if _on_runway(plane.global_position):
 		surface = maxf(surface, 8.6)
+	var pp := plane.global_position
+	if pp.x > -560.0 and pp.x < -160.0 and pp.z > 520.0 and pp.z < 1450.0:
+		surface = maxf(surface, 8.6)
 	plane.global_position.y = surface + 2.3
 	prev_y = plane.global_position.y
 	if speed > 38.0 and (pitch_input > 0.25 or throttle > 0.92):
@@ -3276,6 +3282,7 @@ func _toggle_challenge_panel(root: Control) -> void:
 				challenge_panel.visible = false)
 			challenge_panel.add_child(btn)
 	challenge_panel.visible = true
+	challenge_panel.move_to_front()
 
 
 func _set_gps_destination(dest_name: String) -> void:
